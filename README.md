@@ -197,6 +197,13 @@ prototype and now fails safely:
   date-like, hence brute-forceable).
 - Solo-built prototype; no third-party audit yet.
 
+## Also in this repository
+
+- **[GhostHands](ghosthands/)** — a second Konnex subnet prototype:
+  humans teach robots from their phone, validators grade the
+  demonstrations, quality datasets get licensed, and teachers earn
+  royalties per use. See [ghosthands/README.md](ghosthands/README.md).
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).

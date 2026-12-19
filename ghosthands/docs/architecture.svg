@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="300" viewBox="0 0 960 300" font-family="sans-serif">
+  <rect width="960" height="300" fill="#0b1020"/>
+  <text x="480" y="38" fill="#ffffff" font-size="24" font-weight="bold" text-anchor="middle">GhostHands — human demonstrations, validator-graded</text>
+  <g font-size="15" text-anchor="middle">
+    <rect x="30" y="90" width="180" height="110" rx="14" fill="#1b2a4a" stroke="#4da3ff"/>
+    <text x="120" y="130" fill="#ffffff" font-weight="bold">Human teacher</text>
+    <text x="120" y="155" fill="#bcd3ff">phone teleoperation</text>
+    <text x="120" y="178" fill="#bcd3ff">demonstration trace</text>
+
+    <rect x="280" y="90" width="200" height="110" rx="14" fill="#1b2a4a" stroke="#ffd24d"/>
+    <text x="380" y="130" fill="#ffffff" font-weight="bold">Validator exam</text>
+    <text x="380" y="155" fill="#ffe9a8">success · smoothness</text>
+    <text x="380" y="178" fill="#ffe9a8">efficiency · safety · originality</text>
+
+    <rect x="550" y="90" width="180" height="110" rx="14" fill="#1b2a4a" stroke="#5dff9d"/>
+    <text x="640" y="130" fill="#ffffff" font-weight="bold">Licensed dataset</text>
+    <text x="640" y="155" fill="#c2ffd9">hashed, versioned</text>
+    <text x="640" y="178" fill="#c2ffd9">quality-weighted</text>
+
+    <rect x="780" y="90" width="160" height="110" rx="14" fill="#1b2a4a" stroke="#ff7ad9"/>
+    <text x="860" y="130" fill="#ffffff" font-weight="bold">Robot / model</text>
+    <text x="860" y="155" fill="#ffd3f1">companies license</text>
+    <text x="860" y="178" fill="#ffd3f1">stablecoin (Phase 1)</text>
+
+    <path d="M210 145 L275 145" stroke="#ffffff" stroke-width="3" marker-end="url(#a)"/>
+    <path d="M480 145 L545 145" stroke="#ffffff" stroke-width="3" marker-end="url(#a)"/>
+    <path d="M730 145 L775 145" stroke="#ffffff" stroke-width="3" marker-end="url(#a)"/>
+    <path d="M860 205 C860 260 200 260 130 208" fill="none" stroke="#5dff9d" stroke-width="3" stroke-dasharray="7 5" marker-end="url(#a)"/>
+    <text x="480" y="272" fill="#5dff9d">royalties: teachers 70% · validators 20% · subnet 10%</text>
+    <text x="380" y="232" fill="#ff8a8a">bots &amp; plagiarists rejected, reputation collapses</text>
+  </g>
+  <defs>
+    <marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0 0 L9 3 L0 6 Z" fill="#ffffff"/>
+    </marker>
+  </defs>
+</svg>

@@ -1,0 +1,107 @@
+# GhostHands
+
+**Teach robots from your phone: validators grade your demonstrations,
+datasets get licensed, you earn royalties per use.**
+
+Robots do not lack hardware. They lack enough good examples of human
+movement. GhostHands is a Konnex subnet where ordinary people teach
+robots by teleoperating a simulated arm/drone from their phone,
+independent validators grade every demonstration, the good ones enter a
+licensed dataset, and robot/model companies pay to license that dataset
+— with royalties flowing back to the human teachers per use.
+
+![Architecture](docs/architecture.svg)
+
+## How it works
+
+1. **Teach** — a human records a demonstration: a sequence of actions
+   for a task (delivery: pick up and deliver an object; inspection:
+   visit every checkpoint).
+2. **Validate** — an independent validator replays the demonstration
+   and scores it 0–100: success 40, smoothness (low jerk) 20,
+   efficiency 20, safety (collisions) 10, originality 10.
+   Teleport/peek/illegal actions and plagiarism (exact or time-shifted
+   copies) are rejected outright, whatever the score; copies padded
+   with detour loops around a verbatim core are rejected as duplicates.
+   Only canonical registered tasks can enter the dataset — a spoofed
+   easy layout reusing a real task ID is rejected.
+3. **Dataset** — demonstrations scoring ≥60 enter a hashed, versioned
+   dataset, weighted by quality. One best entry per teacher per task:
+   replays and variant spam cannot multiply royalty weight.
+4. **License** — robot/model companies license the dataset. Royalties
+   split teachers 70% (proportional to quality contribution),
+   validators 20%, subnet 10%, split in exact integer cents so no cent
+   is created or lost. Licenses have a $1 minimum, the same buyer
+   cannot re-license the identical dataset, and a teacher cannot
+   license their own dataset under the same (canonicalised) identity.
+5. **Reputation** — rises with accepted demonstrations and with real
+   licenses (scaled by price paid); collapses to zero, with the
+   identity banned and its entries quarantined out of the dataset,
+   when cheating or plagiarism is caught.
+
+## Run it
+
+```bash
+python3 demo.py                          # deterministic end-to-end demo
+python3 -m unittest discover -s tests    # 80 tests, incl. attack tests
+```
+
+Python 3.10+ standard library only. No dependencies, no network.
+
+Demo result: expert teacher **94.5 accepted**, beginner **74.0
+accepted**, cheating bot **10.0 rejected**, plagiarist **30.0
+rejected**; three dataset licenses ($120 + $120 + $300) pay the expert
+$211.99 and the beginner $166.01 in quality-proportional royalties.
+
+## Why this fits Konnex
+
+Konnex already collects human feedback at scale to train robot
+behaviour. GhostHands turns that feedback into a *verified
+demonstration market* that complements — not duplicates — the Konnex
+core (model/policy registry, royalty routing, stablecoin escrow):
+
+- **PoPW-shaped**: canonical task instruction (signed in production),
+  movement trace, simulated sensor bundle, independent validator
+  scoring, paid verified work.
+- **Phase 1 mainnet**: dataset licenses settle in stablecoin escrow on
+  Konnex rails; dataset hashes and teacher reputation anchor in the
+  hardened registries.
+- **Phase 2**: robot-to-human data contracts — a fleet that fails a
+  task automatically commissions demonstrations for exactly that task,
+  with deposits and deadlines.
+
+What GhostHands adds that the core does not have: the *quality gate
+for human data* — smoothness/efficiency/safety grading, anti-bot and
+anti-plagiarism detection (including time-shifted copies), and
+quality-proportional teacher royalties.
+
+## Roadmap
+
+1. **Testnet** — miner/validator join via Konnex SDK; demonstration
+   scores posted as subnet weights; dataset hash anchored on-chain.
+2. **Phase 1 alignment** — stablecoin license settlement + royalty
+   split on Konnex escrow rails; signed teacher identities.
+3. **Phase 2 alignment** — phone teleoperation client, richer tasks
+   (manipulation with simulated sensor bundles), robot-commissioned
+   demonstration contracts.
+
+## Honest limits
+
+- Tasks are deterministic 2D grid simulations, not physical robots.
+- No phone client yet; demonstrations are action sequences.
+- Not yet connected to Konnex testnet; payments are a local ledger.
+- Anti-bot is action-legality + plagiarism detection; production needs
+  signed device attestation and behavioural bot detection.
+- Identities are canonicalised strings, not yet authenticated: a
+  banned teacher or self-dealing buyer can reappear under a fresh ID
+  until signed identities land (roadmap step 2). The first submitter
+  of an identical optimal route wins; a later identical route is
+  flagged as plagiarism, so production needs an appeal path.
+- The 20% validator pool is accounted, not yet paid to named
+  validators; already-paid royalties are not clawed back if a teacher
+  is later caught cheating (their entries are quarantined instead).
+- Solo builder; no third-party audit yet.
+
+## License
+
+Apache-2.0.
