@@ -162,3 +162,11 @@ quality-proportional teacher royalties.
 ## License
 
 Apache-2.0.
+
+## Connected, adaptable, migratable
+
+GhostHands shares the [`konnex-bridge/`](../konnex-bridge/) adapter with
+SkillForge and RoboPassport: RoboPassport identity anchors, PoPW-shaped
+bundles for graded demonstrations, subnet weights from grading scores,
+and Phase 1 escrow-shaped dataset settlement on a local fallback rail.
+Migration to Konnex is a rail swap, not a rewrite.

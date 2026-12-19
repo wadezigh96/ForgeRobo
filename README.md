@@ -69,7 +69,7 @@ gate:
 - **Reputation that can revoke**, moving only on independent rentals and
   never resetting on re-exam — the live half of the gate after the exam
   half.
-- Sequenced with the roadmap: subnet weights on testnet today, rental
+- Sequenced with the roadmap: testnet subnet-weight integration as milestone 1 (not yet connected today), rental
   escrow and royalty split riding Phase 1 stablecoin settlement rails,
   machine-to-machine skill rental as a Phase 2 robot-to-robot contract
   pattern, sandboxed execution + TEE attestation per PoPW design.
@@ -239,3 +239,14 @@ This repository holds two Konnex subnet prototypes:
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
+
+## Connected, adaptable, migratable
+
+SkillForge, GhostHands and RoboPassport share one adapter layer,
+[`konnex-bridge/`](konnex-bridge/): a RoboPassport identity anchor binds
+renters/teachers/buyers, every prototype emits PoPW-shaped bundles
+(task hash, policy trace, sensor bundle, validator score), validator
+scores normalise into subnet weights, and settlement already uses the
+Phase 1 stablecoin-escrow shape on a local fallback rail. Migration to
+Konnex testnet/mainnet is a rail swap, not a rewrite. Integration proof:
+`python3 -m unittest discover -s konnex-bridge/tests -v`.

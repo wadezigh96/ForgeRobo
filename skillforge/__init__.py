@@ -1,4 +1,4 @@
-"""SkillForge — the App Store for robot skills, as a Konnex subnet."""
+"""SkillForge — the hidden-exam licensing gate for robot skills, as a Konnex subnet."""
 
 from .environment import (
     WORKLOADS,

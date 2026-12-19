@@ -38,7 +38,7 @@ def print_exam(registry_skills, validator, workload, title):
 def main() -> None:
     registry = SkillRegistry()
     print("=" * 72)
-    print("SkillForge — the App Store for robot skills (Konnex subnet prototype)")
+    print("SkillForge — the hidden-exam licensing gate for robot skills (Konnex subnet prototype)")
     print("=" * 72)
 
     print("\n1) Miners publish skills")

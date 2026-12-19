@@ -11,6 +11,8 @@ GhostHands
 
 Teach robots from your phone: validators grade your demonstrations, datasets get licensed, you earn royalties per use.
 
+Prototype today: demonstrations are recorded action sequences in simulation; the phone teleoperation client is milestone 3.
+
 ## The problem
 
 Robots learn from examples, and good human demonstration data is the
@@ -58,6 +60,8 @@ Prototype — working code, deterministic demo, 80 automated tests
 including attack tests. Not slideware: `python3 demo.py` runs the
 whole loop (4 teachers graded → licensed dataset → 3 licenses →
 quality-proportional royalties).
+
+Open source: Apache-2.0 (see LICENSE); the prototype, demo and tests are public in the linked repository.
 
 ## What is built today
 
@@ -166,3 +170,5 @@ The process includes a tech call after review. Options, in order:
    answers to likely questions (data quality gate, anti-bot, testnet
    plan) so the call is mostly reading prepared material.
 3. Walking away is always an option; nothing is owed before acceptance.
+
+Connected/migratable: GhostHands ships with the shared `konnex-bridge/` adapter (RoboPassport identity anchor, PoPW bundle, subnet weights, Phase 1 escrow shape on local fallback) and integration tests proving all three prototypes connect.

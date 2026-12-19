@@ -23,7 +23,7 @@ skills that pass become rentable per execution. That is a subnet of its
 own, and it amplifies every existing Konnex subnet: their best policies
 gain a trustworthy path to becoming rentable products instead of one-off
 competition entries. It is also sequenced with the Konnex roadmap:
-testnet subnet weights today, Phase 1 mainnet stablecoin escrow and
+testnet subnet-weight integration as milestone 1 (not yet connected today), Phase 1 mainnet stablecoin escrow and
 hardened registries for settlement, Phase 2 robot-to-robot contracts for
 machine-to-machine skill rental.
 
@@ -65,6 +65,8 @@ Prototype — working code, deterministic demo, 101 automated tests including
 55 attack tests. Not slideware: `python3 demo.py` runs the whole loop
 (publish → hidden exams in two workload classes → license → 20 paid
 executions → royalty split → leaderboard).
+
+Open source: Apache-2.0 (see LICENSE); the prototype, demo and tests are public in the linked repository.
 
 ## What is built today
 
@@ -184,3 +186,5 @@ The process includes a tech call after review. Options, in order:
    to likely questions (exam anti-cheat, why a market subnet, testnet
    plan) so the call is mostly reading prepared material.
 3. Walking away is always an option; nothing is owed before acceptance.
+
+Connected/migratable: SkillForge ships with the shared `konnex-bridge/` adapter (RoboPassport identity anchor, PoPW bundle, subnet weights, Phase 1 escrow shape on local fallback) and integration tests proving all three prototypes connect.

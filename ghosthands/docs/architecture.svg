@@ -4,11 +4,11 @@
   <g font-size="15" text-anchor="middle">
     <rect x="30" y="90" width="180" height="110" rx="14" fill="#1b2a4a" stroke="#4da3ff"/>
     <text x="120" y="130" fill="#ffffff" font-weight="bold">Human teacher</text>
-    <text x="120" y="155" fill="#bcd3ff">phone teleoperation</text>
+    <text x="120" y="155" fill="#bcd3ff">demonstration trace (phone client: milestone 3)</text>
     <text x="120" y="178" fill="#bcd3ff">demonstration trace</text>
 
     <rect x="280" y="90" width="200" height="110" rx="14" fill="#1b2a4a" stroke="#ffd24d"/>
-    <text x="380" y="130" fill="#ffffff" font-weight="bold">Validator exam</text>
+    <text x="380" y="130" fill="#ffffff" font-weight="bold">Validator grading</text>
     <text x="380" y="155" fill="#ffe9a8">success · smoothness</text>
     <text x="380" y="178" fill="#ffe9a8">efficiency · safety · originality</text>
 
