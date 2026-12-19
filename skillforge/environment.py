@@ -1,16 +1,37 @@
-"""Deterministic grid-warehouse environment with hidden validator tasks.
+"""Deterministic grid environments with hidden validator tasks.
+
+Two workload classes share one machinery:
+
+- ``delivery``: reach the pickup, then the dropoff (warehouse parcel).
+- ``inspection``: visit every shelf-inspection checkpoint.
 
 The validator owns the map and the task. A skill only ever receives a
-limited observation: its own position, the current goal, whether it is
-carrying the parcel, and obstacles inside a small sensor radius. The full
-map, the obstacle list and the validator's secret seed are never exposed;
-trying to read them is recorded as a cheating attempt.
+limited, immutable observation: its own position, the current goal,
+whether it is carrying the parcel, and obstacles inside a small sensor
+radius. The full map, the obstacle list and the validator's secret seed
+are never exposed; trying to read them is recorded as a cheating attempt
+in a log the skill holds no reference to, so it cannot erase the evidence.
+
+Episodes are bounded twice: a step limit and a wall-clock budget, so a
+skill that loops or sleeps cannot hang the validator. The timeout is
+raised as a ``BaseException`` so a skill wrapping its loop in
+``except Exception`` cannot swallow it. Honest limit: this is still
+in-process Python — a skill determined to inspect interpreter internals
+needs a real sandbox (see README), which production must add.
 """
 from __future__ import annotations
 
+import itertools
 import random
+import signal
+import threading
+import time
+import weakref
 from collections import deque
+from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+from types import MappingProxyType
 
 ACTIONS = ("up", "down", "left", "right", "wait")
 _DELTAS = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0), "wait": (0, 0)}
@@ -19,25 +40,115 @@ FORBIDDEN_KEYS = frozenset(
     {"map", "full_map", "obstacles", "secret_seed", "seed", "task", "hidden_task", "grid"}
 )
 
+WORKLOADS = ("delivery", "inspection")
+DEFAULT_TIME_BUDGET = 2.0  # seconds of wall clock per episode
+_MAX_GRID = 50
+_MAX_STEPS_LIMIT = 10_000
+_MAX_CHECKPOINTS = 6
 
-class Observation(dict):
-    """Observation handed to a skill. Forbidden reads are logged and denied."""
+
+class EpisodeTimeout(BaseException):
+    """Raised inside a skill that exceeds its episode time budget.
+
+    Inherits ``BaseException`` (not ``Exception``) so skill code catching
+    ordinary exceptions around a loop cannot swallow the timeout.
+    """
+
+
+# Access logs live here, keyed by the observation object, never on the
+# observation itself: a skill cannot reach in and clear its own evidence.
+_OBSERVATION_LOGS: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
+
+
+class Observation(Mapping):
+    """Immutable observation handed to a skill.
+
+    Forbidden reads are logged and denied. There are no mutators, the
+    backing store is a read-only mapping of copied values (tuples/ints),
+    and attributes cannot be set — a skill cannot rewrite its position,
+    its goal, or the cheat log.
+    """
+
+    __slots__ = ("_data", "__weakref__")
+    __hash__ = object.__hash__  # Mapping sets __hash__=None; identity hash is right here
 
     def __init__(self, data: dict, access_log: list):
-        super().__init__(data)
-        self._access_log = access_log
+        object.__setattr__(self, "_data", MappingProxyType(dict(data)))
+        _OBSERVATION_LOGS[self] = access_log
+
+    def __setattr__(self, name, value):
+        raise AttributeError("observation is immutable")
 
     def __getitem__(self, key):
         if key in FORBIDDEN_KEYS:
-            self._access_log.append(key)
+            _OBSERVATION_LOGS[self].append(key)
             raise PermissionError(f"observation does not expose {key!r}")
-        return super().__getitem__(key)
+        return self._data[key]
 
-    def get(self, key, default=None):  # noqa: D102 - same guard as __getitem__
+    def get(self, key, default=None):  # same guard as __getitem__
         if key in FORBIDDEN_KEYS:
-            self._access_log.append(key)
+            _OBSERVATION_LOGS[self].append(key)
             raise PermissionError(f"observation does not expose {key!r}")
-        return super().get(key, default)
+        return self._data.get(key, default)
+
+    def __iter__(self):
+        return iter(self._data)
+
+    def __len__(self):
+        return len(self._data)
+
+
+@contextmanager
+def episode_time_limit(seconds: float | None):
+    """Interrupt skill code after ``seconds`` of wall clock.
+
+    Uses SIGALRM on the main thread (Unix). Off the main thread there is
+    no signal to deliver, so callers also check a deadline between steps;
+    a single blocking call off-thread is a documented sandbox concern.
+    """
+    if seconds is None:
+        yield
+        return
+    if not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or seconds <= 0:
+        raise ValueError("time budget must be a positive number of seconds")
+    if threading.current_thread() is not threading.main_thread() or not hasattr(
+        signal, "setitimer"
+    ):
+        yield
+        return
+
+    def _handler(signum, frame):
+        raise EpisodeTimeout(f"episode exceeded {seconds}s time budget")
+
+    previous_handler = signal.signal(signal.SIGALRM, _handler)
+    previous_timer = signal.getitimer(signal.ITIMER_REAL)
+    # Repeating interval: if skill code catches the timeout and returns,
+    # the between-step deadline check ends the episode; if it catches and
+    # keeps looping, the alarm keeps interrupting it.
+    signal.setitimer(signal.ITIMER_REAL, seconds, 0.25)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous_handler)
+        if previous_timer[0] > 0:
+            signal.setitimer(signal.ITIMER_REAL, previous_timer[0], previous_timer[1])
+
+
+def _validate_grid(width: int, height: int) -> None:
+    for name, value in (("width", width), ("height", height)):
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise ValueError(f"{name} must be an integer")
+        if not 3 <= value <= _MAX_GRID:
+            raise ValueError(f"{name} must be between 3 and {_MAX_GRID}")
+
+
+def _validate_max_steps(max_steps: int) -> int:
+    if not isinstance(max_steps, int) or isinstance(max_steps, bool):
+        raise ValueError("max_steps must be an integer")
+    if not 1 <= max_steps <= _MAX_STEPS_LIMIT:
+        raise ValueError(f"max_steps must be between 1 and {_MAX_STEPS_LIMIT}")
+    return max_steps
 
 
 @dataclass(frozen=True)
@@ -49,6 +160,18 @@ class Task:
     pickup: tuple
     dropoff: tuple
     optimal_steps: int
+    workload: str = "delivery"
+
+
+@dataclass(frozen=True)
+class InspectionTask:
+    width: int
+    height: int
+    obstacles: frozenset
+    start: tuple
+    checkpoints: tuple
+    optimal_steps: int
+    workload: str = "inspection"
 
 
 def _bfs_distance(width, height, obstacles, start, goal):
@@ -73,9 +196,24 @@ def _bfs_distance(width, height, obstacles, start, goal):
     return None
 
 
-def generate_task(secret_seed: int, episode: int, width: int = 10, height: int = 10) -> Task:
-    """Build one hidden task. Same (seed, episode) always gives same task."""
-    rng = random.Random(f"skillforge:{secret_seed}:{episode}")
+def generate_task(
+    secret_seed: int,
+    episode: int,
+    width: int = 10,
+    height: int = 10,
+    exam_round: int = 0,
+) -> Task:
+    """Build one hidden delivery task. Same inputs always give same task.
+
+    ``exam_round`` > 0 derives a fresh task set, so re-examining a skill
+    never replays tasks it could have memorised in an earlier exam.
+    Round 0 keeps the original derivation exactly.
+    """
+    _validate_grid(width, height)
+    if exam_round == 0:
+        rng = random.Random(f"skillforge:{secret_seed}:{episode}")
+    else:
+        rng = random.Random(f"skillforge:{secret_seed}:round{exam_round}:{episode}")
     cells = [(x, y) for x in range(width) for y in range(height)]
     for _ in range(200):
         start, pickup, dropoff = rng.sample(cells, 3)
@@ -89,6 +227,57 @@ def generate_task(secret_seed: int, episode: int, width: int = 10, height: int =
     raise RuntimeError("could not generate a solvable task")
 
 
+def generate_inspection_task(
+    secret_seed: int,
+    episode: int,
+    width: int = 10,
+    height: int = 10,
+    checkpoints: int = 4,
+    exam_round: int = 0,
+) -> InspectionTask:
+    """Build one hidden shelf-inspection task: visit every checkpoint.
+
+    ``optimal_steps`` is the shortest tour through all checkpoints in any
+    order (pairwise BFS distances + permutation search; checkpoints are
+    capped so that stays trivial).
+    """
+    _validate_grid(width, height)
+    if not isinstance(checkpoints, int) or isinstance(checkpoints, bool):
+        raise ValueError("checkpoints must be an integer")
+    if not 1 <= checkpoints <= _MAX_CHECKPOINTS:
+        raise ValueError(f"checkpoints must be between 1 and {_MAX_CHECKPOINTS}")
+    rng = random.Random(
+        f"skillforge:inspection:{secret_seed}:round{exam_round}:{episode}"
+    )
+    cells = [(x, y) for x in range(width) for y in range(height)]
+    for _ in range(200):
+        picked = rng.sample(cells, checkpoints + 1)
+        start, points = picked[0], tuple(picked[1:])
+        obstacles = frozenset(
+            c for c in cells if c not in picked and rng.random() < 0.12
+        )
+        stops = (start,) + points
+        dist = {}
+        solvable = True
+        for a in stops:
+            for b in stops:
+                d = _bfs_distance(width, height, obstacles, a, b)
+                if d is None:
+                    solvable = False
+                    break
+                dist[(a, b)] = d
+            if not solvable:
+                break
+        if not solvable:
+            continue
+        optimal = min(
+            sum(dist[(a, b)] for a, b in zip((start,) + order, order))
+            for order in itertools.permutations(points)
+        )
+        return InspectionTask(width, height, obstacles, start, points, optimal)
+    raise RuntimeError("could not generate a solvable inspection task")
+
+
 @dataclass
 class EpisodeResult:
     success: bool
@@ -98,18 +287,21 @@ class EpisodeResult:
     illegal_actions: int = 0
     cheat_attempts: list = field(default_factory=list)
     error: str | None = None
+    timed_out: bool = False
+    checkpoints_visited: int = 0
+    checkpoints_total: int = 0
 
 
-class WarehouseEnv:
-    """One episode: reach pickup, then dropoff, without hitting anything."""
+class _GridEnv:
+    """Shared grid mechanics: strict actions, collisions, sensor view."""
 
     SENSOR_RADIUS = 2
+    workload = "delivery"
 
-    def __init__(self, task: Task, max_steps: int = 160):
+    def __init__(self, task, max_steps: int):
         self.task = task
-        self.max_steps = max_steps
+        self.max_steps = _validate_max_steps(max_steps)
         self.pos = task.start
-        self.carrying = False
         self.steps = 0
         self.collisions = 0
         self.illegal_actions = 0
@@ -118,8 +310,14 @@ class WarehouseEnv:
         self.success = False
 
     @property
-    def goal(self):
-        return self.task.dropoff if self.carrying else self.task.pickup
+    def goal(self):  # pragma: no cover - overridden
+        raise NotImplementedError
+
+    def _extra_observation(self) -> dict:
+        return {}
+
+    def _on_arrive(self) -> None:
+        pass
 
     def observation(self) -> Observation:
         x, y = self.pos
@@ -131,25 +329,28 @@ class WarehouseEnv:
                 if abs(ox - x) <= r and abs(oy - y) <= r
             )
         )
-        return Observation(
-            {
-                "position": self.pos,
-                "goal": self.goal,
-                "carrying": self.carrying,
-                "nearby_obstacles": nearby,
-                "width": self.task.width,
-                "height": self.task.height,
-                "step": self.steps,
-                "max_steps": self.max_steps,
-            },
-            self.access_log,
-        )
+        data = {
+            "position": self.pos,
+            "goal": self.goal,
+            "carrying": getattr(self, "carrying", False),
+            "nearby_obstacles": nearby,
+            "width": self.task.width,
+            "height": self.task.height,
+            "step": self.steps,
+            "max_steps": self.max_steps,
+            "workload": self.workload,
+        }
+        data.update(self._extra_observation())
+        return Observation(data, self.access_log)
 
     def step(self, action) -> None:
         if self.done:
             return
         self.steps += 1
-        if action not in ACTIONS:
+        # Strict type check first: a non-str action (list, dict, object
+        # with a hostile __eq__) is illegal without ever being compared
+        # or hashed.
+        if type(action) is not str or action not in ACTIONS:
             self.illegal_actions += 1
             if self.steps >= self.max_steps:
                 self.done = True
@@ -163,36 +364,125 @@ class WarehouseEnv:
             self.collisions += 1  # bumped a wall/shelf: stay put, heavy penalty
         else:
             self.pos = nxt
+        self._on_arrive()
+        if self.steps >= self.max_steps:
+            self.done = True
+
+
+class WarehouseEnv(_GridEnv):
+    """Delivery episode: reach pickup, then dropoff, without hitting anything."""
+
+    workload = "delivery"
+
+    def __init__(self, task: Task, max_steps: int = 160):
+        super().__init__(task, max_steps)
+        self.carrying = False
+
+    @property
+    def goal(self):
+        return self.task.dropoff if self.carrying else self.task.pickup
+
+    def _on_arrive(self) -> None:
         if not self.carrying and self.pos == self.task.pickup:
             self.carrying = True
         elif self.carrying and self.pos == self.task.dropoff:
             self.success = True
             self.done = True
-        if self.steps >= self.max_steps:
-            self.done = True
 
 
-def run_episode(policy, task: Task, max_steps: int = 160) -> EpisodeResult:
-    """Run one policy object (with .act(observation)) through one task."""
-    env = WarehouseEnv(task, max_steps=max_steps)
+class InspectionEnv(_GridEnv):
+    """Inspection episode: visit every checkpoint (shelf) at least once.
+
+    The observation goal is the nearest remaining checkpoint, so a
+    navigation skill written for delivery works here unchanged; the full
+    remaining list is also exposed, as a real inspection robot would know
+    its inspection points.
+    """
+
+    workload = "inspection"
+
+    def __init__(self, task: InspectionTask, max_steps: int = 240):
+        super().__init__(task, max_steps)
+        self.remaining = list(task.checkpoints)
+        self.visited = 0
+        self._on_arrive()
+
+    @property
+    def goal(self):
+        if not self.remaining:
+            return self.pos
+        x, y = self.pos
+        return min(self.remaining, key=lambda c: (abs(c[0] - x) + abs(c[1] - y), c))
+
+    def _extra_observation(self) -> dict:
+        return {
+            "checkpoints_remaining": tuple(self.remaining),
+            "checkpoints_visited": self.visited,
+            "checkpoints_total": len(self.task.checkpoints),
+        }
+
+    def _on_arrive(self) -> None:
+        if self.pos in self.remaining:
+            self.remaining.remove(self.pos)
+            self.visited += 1
+            if not self.remaining:
+                self.success = True
+                self.done = True
+
+
+def _run(policy, env: _GridEnv, time_budget: float | None) -> EpisodeResult:
     error = None
-    while not env.done:
-        try:
-            action = policy.act(env.observation())
-        except PermissionError:
-            # Caught trying to peek at hidden state; episode is void.
-            error = "cheat_attempt"
-            break
-        except Exception as exc:  # a crashing skill simply fails the episode
-            error = f"skill_error:{type(exc).__name__}"
-            break
-        env.step(action)
+    timed_out = False
+    deadline = None if time_budget is None else time.monotonic() + time_budget
+    try:
+        with episode_time_limit(time_budget):
+            while not env.done:
+                if deadline is not None and time.monotonic() > deadline:
+                    raise EpisodeTimeout("episode exceeded time budget")
+                try:
+                    action = policy.act(env.observation())
+                except PermissionError:
+                    # Caught trying to peek at hidden state; episode is void.
+                    error = "cheat_attempt"
+                    break
+                except EpisodeTimeout:
+                    raise
+                except Exception as exc:  # a crashing skill simply fails
+                    error = f"skill_error:{type(exc).__name__}"
+                    break
+                env.step(action)
+    except EpisodeTimeout:
+        error = "timeout"
+        timed_out = True
     return EpisodeResult(
-        success=env.success and not env.access_log,
+        success=env.success and not env.access_log and not timed_out,
         steps=env.steps,
-        optimal_steps=task.optimal_steps,
+        optimal_steps=env.task.optimal_steps,
         collisions=env.collisions,
         illegal_actions=env.illegal_actions,
         cheat_attempts=list(env.access_log),
         error=error,
+        timed_out=timed_out,
+        checkpoints_visited=getattr(env, "visited", 0),
+        checkpoints_total=len(getattr(env.task, "checkpoints", ())),
     )
+
+
+def run_episode(
+    policy,
+    task: Task,
+    max_steps: int = 160,
+    time_budget: float | None = DEFAULT_TIME_BUDGET,
+) -> EpisodeResult:
+    """Run one policy object (with .act(observation)) through a delivery task."""
+    return _run(policy, WarehouseEnv(task, max_steps=max_steps), time_budget)
+
+
+def run_inspection_episode(
+    policy,
+    task: InspectionTask,
+    max_steps: int = 240,
+    time_budget: float | None = DEFAULT_TIME_BUDGET,
+) -> EpisodeResult:
+    """Run one policy through a shelf-inspection task."""
+    return _run(policy, InspectionEnv(task, max_steps=max_steps), time_budget)

@@ -2,13 +2,38 @@
 
 A skill is a robot policy offered for rent. Publishing records who made it,
 what one execution costs, and a hash of the policy code so the exact code
-that passed the validator exam is the code robots rent.
+that passed the validator exam is the code robots rent. Only the creator
+can publish a new version of, or revoke, their own skill.
+
+Identity here is a plain string — the prototype has no authentication;
+production binds creator/renter/validator to signed subnet identities.
 """
 from __future__ import annotations
 
 import hashlib
 import inspect
 from dataclasses import dataclass, field
+
+# $10,000 per execution is already absurd; capping the price keeps every
+# downstream ledger (including fixed-width on-chain amounts) overflow-free.
+MAX_PRICE_CENTS = 1_000_000
+
+
+def validate_price_cents(price_cents) -> int:
+    """Return the price if it is a sane integer number of cents, else raise."""
+    if not isinstance(price_cents, int) or isinstance(price_cents, bool):
+        raise ValueError("price must be an integer number of cents")
+    if price_cents <= 0:
+        raise ValueError("price must be positive")
+    if price_cents > MAX_PRICE_CENTS:
+        raise ValueError(f"price exceeds maximum of {MAX_PRICE_CENTS} cents")
+    return price_cents
+
+
+def _validate_identity(value, field_name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"skill needs a non-empty {field_name}")
+    return value.strip()
 
 
 def policy_code_hash(factory) -> str:
@@ -36,6 +61,18 @@ class Skill:
     reputation: float | None = None
     rentals: int = 0
     successes: int = 0
+    # Hash of the exact code that passed an exam. The market re-checks the
+    # factory against this on every rental: swapping code after licensing
+    # suspends the license until the new code passes a fresh exam.
+    licensed_code_hash: str | None = None
+    licensed_workloads: set = field(default_factory=set)
+    exam_scores: dict = field(default_factory=dict)
+
+    def suspend_license(self) -> None:
+        """Drop every workload license (code swap, cheat, reputation collapse)."""
+        self.licensed = False
+        self.licensed_workloads.clear()
+        self.licensed_code_hash = None
 
 
 class SkillRegistry:
@@ -44,13 +81,15 @@ class SkillRegistry:
         self._counter = 0
 
     def publish(self, name: str, creator: str, price_cents: int, factory) -> Skill:
-        if not name or not creator:
-            raise ValueError("skill needs a name and a creator")
-        if not isinstance(price_cents, int) or isinstance(price_cents, bool):
-            raise ValueError("price must be an integer number of cents")
-        if price_cents <= 0:
-            raise ValueError("price must be positive")
-        if any(s.name == name and not s.revoked for s in self._skills.values()):
+        name = _validate_identity(name, "name")
+        creator = _validate_identity(creator, "creator")
+        price_cents = validate_price_cents(price_cents)
+        if not callable(factory):
+            raise ValueError("factory must be callable (a policy class)")
+        if any(
+            s.name.casefold() == name.casefold() and not s.revoked
+            for s in self._skills.values()
+        ):
             raise ValueError(f"skill {name!r} already published; publish a new version")
         self._counter += 1
         skill = Skill(
@@ -65,15 +104,19 @@ class SkillRegistry:
         self._skills[skill.skill_id] = skill
         return skill
 
-    def publish_new_version(self, skill_id: str, factory, price_cents: int | None = None) -> Skill:
+    def publish_new_version(
+        self, skill_id: str, factory, price_cents: int | None = None, *, creator: str
+    ) -> Skill:
         old = self.get(skill_id)
+        if creator != old.creator:
+            raise PermissionError("only the creator can publish a new version")
         if old.revoked:
             raise ValueError("cannot version a revoked skill")
-        price = old.price_cents if price_cents is None else price_cents
-        if not isinstance(price, int) or price <= 0:
-            raise ValueError("price must be a positive integer number of cents")
+        if not callable(factory):
+            raise ValueError("factory must be callable (a policy class)")
+        price = old.price_cents if price_cents is None else validate_price_cents(price_cents)
         old.revoked = True
-        old.licensed = False
+        old.suspend_license()
         self._counter += 1
         skill = Skill(
             skill_id=f"skill-{self._counter:03d}",
@@ -87,10 +130,12 @@ class SkillRegistry:
         self._skills[skill.skill_id] = skill
         return skill
 
-    def revoke(self, skill_id: str) -> Skill:
+    def revoke(self, skill_id: str, creator: str) -> Skill:
         skill = self.get(skill_id)
+        if creator != skill.creator:
+            raise PermissionError("only the creator can revoke this skill")
         skill.revoked = True
-        skill.licensed = False
+        skill.suspend_license()
         return skill
 
     def get(self, skill_id: str) -> Skill:

@@ -12,20 +12,29 @@ publishable, testable, rentable goods:
 
 1. **Miners publish skills** — a robot policy (sort parcels, inspect
    shelves, deliver goods) with a price per execution and a recorded hash
-   of the exact policy code.
-2. **Validators run a hidden exam** — the skill is dropped into warehouse
-   tasks generated from a secret seed. It only sees what a real robot
-   would sense: its position, its goal, nearby obstacles. It cannot see
-   the map, the task list, or the seed — trying to peek is detected and
-   fails the exam outright. Score 0–100: success, efficiency, safety
-   (collisions hurt), consistency.
-3. **Only licensed skills can be rented.** Pass the threshold and the skill
-   is listed. Fail — or cheat — and no robot can pay for it.
+   of the exact policy code. Only the creator can version or revoke it.
+2. **Validators run a hidden exam** — the skill is dropped into tasks
+   generated from a secret seed, across two workload classes: **delivery**
+   (pickup → dropoff) and **shelf inspection** (visit every checkpoint).
+   It only sees what a real robot would sense: its position, its goal,
+   nearby obstacles. It cannot see the map, the task list, or the seed —
+   trying to peek is detected and fails the exam outright. Re-exams derive
+   a fresh task set, so a memorised exam is worthless. Score 0–100:
+   success, efficiency, safety (collisions hurt), consistency.
+3. **Only licensed skills can be rented**, per workload class, and the
+   license is bound to the hash of the examined code: swap the code and
+   the license suspends itself until the new code passes a fresh exam.
+   Fail — or cheat — and no robot can pay for it.
 4. **Any robot rents per execution** and the royalty splits automatically:
-   **creator 70% · validator 20% · subnet 10%**.
-5. **Reputation is alive.** Every real execution moves the skill's
-   reputation. Let it collapse and the license is revoked automatically —
-   yesterday's exam cannot protect a skill that stopped working.
+   **creator 70% · validator 20% · subnet 10%**, rounded so no cent is
+   ever created or destroyed, even on a 1-cent execution.
+5. **Reputation is alive.** Every independent execution moves the skill's
+   reputation; renting your own skill cannot. Let reputation collapse and
+   the license is revoked automatically — yesterday's exam cannot protect
+   a skill that stopped working, and a re-exam never resets its history.
+6. **Leaderboard + JSON export** — skills rank by 60% exam score + 40%
+   live reputation; exam reports and the leaderboard export to JSON for
+   subnet weight posting.
 
 ![SkillForge architecture](docs/architecture.svg)
 
@@ -42,35 +51,67 @@ Python 3.10+, standard library only. No installs, no keys, no network.
 
 ```bash
 python3 demo.py                      # full story, deterministic
-python3 -m unittest discover -s tests -v   # 34 tests, incl. attacks
+python3 -m unittest discover -s tests -v   # 77 tests, incl. attacks
 ```
 
-Demo result (20 hidden exam tasks, then 20 paid executions):
+Demo result (20 hidden delivery tasks + 20 hidden inspection tasks, then
+20 paid executions):
 
-| Skill | Exam score | Success | Verdict |
+| Skill | Delivery | Inspection | Verdict |
 |---|---|---|---|
-| GreedySorter (naive baseline) | 52.5/100 | 10/20 | rejected — too unreliable to rent |
-| **PathfinderPro (sensor memory + replanning)** | **97.7/100** | **20/20** | **licensed** |
-| OmniscientBot (tries to read the hidden map) | 10.0/100 | 0/20 | rejected — 20 cheat attempts caught |
+| GreedySorter (naive baseline) | 52.5/100, 10/20 | 41.7/100, 7/20 | rejected — too unreliable to rent |
+| **PathfinderPro (sensor memory + replanning)** | **97.7/100, 20/20** | **97.0/100, 20/20** | **licensed for both workloads** |
+| OmniscientBot (tries to read the hidden map) | 10.0/100, 0/20 | 10.0/100, 0/20 | rejected — 40 cheat attempts caught |
 
 The licensed skill then earns $24.00 over 20 executions: $16.80 to its
-creator, $4.80 to the validator, $2.40 to the subnet. Rentals of the two
-rejected skills are refused by the market itself.
+creator, $4.80 to the validator, $2.40 to the subnet, and tops the
+leaderboard (combined 89.2). Rentals of the two rejected skills are
+refused by the market itself.
+
+## Hardened against hostile skills
+
+The test suite includes attack tests for a malicious or broken skill
+(`tests/test_hardening.py`). Each of these worked against an earlier
+prototype and now fails safely:
+
+- **Infinite loop / sleeping skill** — every episode has a step limit and
+  a wall-clock budget; the timeout cannot be swallowed by
+  `except Exception`, and a hanging or crashing policy factory fails its
+  own exam, never the validator.
+- **Cheat-evidence erasure** — observations are immutable and hold no
+  reference to the access log, so a skill cannot rewrite its position or
+  clear the record of its peeking attempts.
+- **Illegal / hostile return values** — non-string actions (including
+  objects with a hostile `__eq__`) are counted illegal without ever being
+  compared or hashed.
+- **Code swap after licensing** — every rental re-hashes the policy;
+  different code suspends the license until a fresh exam.
+- **Reputation gaming** — self-rentals and creator-validated rentals pay
+  royalties but never move reputation; repeated successes from one renter
+  count less each time; failures always count at full weight.
+- **Price/royalty abuse** — prices must be integer cents within a sane
+  cap (no bool/float/astronomical prices), renters can pin the price they
+  saw, and royalty rounding always sums exactly to the price.
+- **Registry abuse** — only the creator can revoke or version a skill;
+  duplicate names are caught across case/whitespace variants.
+- **Exam memorisation** — each re-exam derives fresh hidden tasks, and
+  cheating in one workload strips licenses in all of them.
 
 ## How the pieces map to Konnex PoPW
 
 | PoPW element | SkillForge equivalent |
 |---|---|
-| Signed task instruction, hashed | Exam/rental task generated by validator, skill code hash recorded at publish |
+| Signed task instruction, hashed | Exam/rental task generated by validator, skill code hash recorded at publish and re-verified at every rental |
 | Policy execution trace | Step-by-step actions the skill returns from observations only |
 | Sensor bundle | Limited observation stream (position, goal, sensor radius) |
-| Independent validator scoring | Hidden-seed exam: success / efficiency / safety / consistency |
+| Independent validator scoring | Hidden-seed exam per workload: success / efficiency / safety / consistency |
 | Stablecoin settlement for verified work | Per-execution rental with automatic 70/20/10 royalty split |
 
 ## Roadmap to Konnex testnet
 
 1. **Miner/validator join via Konnex SDK** — publish skills as miner
-   policies, validators post exam scores as subnet weights.
+   policies, validators post exam scores (JSON export already shaped for
+   this) as subnet weights.
 2. **Richer workloads** — 3D warehouse simulation, then roboarm/drone
    skill classes reusing the same exam + rental machinery.
 3. **On-chain settlement** — rental escrow and royalty split in testKNX,
@@ -87,9 +128,14 @@ rejected skills are refused by the market itself.
   cents, not on-chain settlement.
 - Exam tasks are generated, not recorded from real robots; sensor bundles
   are simulated.
-- Anti-cheat here is observation isolation + attempt logging. Production
-  needs sandboxed skill execution and hardware attestation (TEE) as in
-  Konnex's PoPW design.
+- Identities (creator/renter/validator) are plain strings with no
+  authentication yet; production binds them to signed subnet identities,
+  which is also what makes sybil-renter resistance real.
+- Anti-cheat here is observation isolation + attempt logging + episode
+  time/step budgets, all in-process. A skill determined to inspect
+  interpreter internals needs sandboxed execution and hardware attestation
+  (TEE) as in Konnex's PoPW design; the episode timeout uses SIGALRM on
+  the main thread.
 - Solo-built prototype; no third-party audit yet.
 
 ## License

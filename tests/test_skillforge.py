@@ -53,7 +53,7 @@ class RegistryTests(unittest.TestCase):
     def test_new_version_supersedes_old_and_needs_new_exam(self):
         old = self.registry.publish("Sorter", "ana", 50, GreedyBot)
         old.licensed = True
-        new = self.registry.publish_new_version(old.skill_id, PathfinderPro, 80)
+        new = self.registry.publish_new_version(old.skill_id, PathfinderPro, 80, creator="ana")
         self.assertEqual(new.version, 2)
         self.assertEqual(new.price_cents, 80)
         self.assertFalse(new.licensed)
@@ -63,7 +63,7 @@ class RegistryTests(unittest.TestCase):
     def test_revoke_removes_license(self):
         skill = self.registry.publish("Sorter", "ana", 50, GreedyBot)
         skill.licensed = True
-        self.registry.revoke(skill.skill_id)
+        self.registry.revoke(skill.skill_id, "ana")
         self.assertTrue(skill.revoked)
         self.assertEqual(self.registry.licensed_skills(), [])
 
@@ -191,7 +191,7 @@ class MarketTests(unittest.TestCase):
             self.market.rent_and_execute(self.cheat.skill_id, "robot-1", "val-1", True)
 
     def test_renting_revoked_skill_refused(self):
-        self.registry.revoke(self.pro.skill_id)
+        self.registry.revoke(self.pro.skill_id, "miner-bima")
         with self.assertRaises(ValueError):
             self.market.rent_and_execute(self.pro.skill_id, "robot-1", "val-1", True)
 

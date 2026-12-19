@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""SkillForge demo: publish 3 skills -> hidden validator exam -> rentals.
+"""SkillForge demo: publish 3 skills -> hidden validator exams (delivery +
+shelf inspection) -> rentals -> leaderboard.
 
 Deterministic: same output on every run. Standard library only.
 Run: python3 demo.py
@@ -11,11 +12,27 @@ from skillforge import (
     RentalMarket,
     SkillRegistry,
     Validator,
+    leaderboard,
 )
 
 
 def money(cents: int) -> str:
     return f"${cents / 100:,.2f}"
+
+
+def print_exam(registry_skills, validator, workload, title):
+    print(f"\n{title}")
+    for skill in registry_skills:
+        report = validator.examine(skill, workload=workload)
+        verdict = "LICENSED" if report.licensed else "REJECTED"
+        print(
+            f"   {skill.name:<16} score {report.score:5.1f}/100  "
+            f"success {report.successes}/{report.episodes}  "
+            f"collisions {report.total_collisions}  cheat attempts {report.cheat_attempts}  "
+            f"-> {verdict}"
+        )
+        for reason in report.reasons:
+            print(f"      - {reason}")
 
 
 def main() -> None:
@@ -28,29 +45,35 @@ def main() -> None:
     greedy = registry.publish("GreedySorter", "miner-ana", 40, GreedyBot)
     pro = registry.publish("PathfinderPro", "miner-bima", 120, PathfinderPro)
     cheat = registry.publish("OmniscientBot", "miner-citra", 200, CheatBot)
-    for skill in (greedy, pro, cheat):
+    skills = (greedy, pro, cheat)
+    for skill in skills:
         print(
             f"   {skill.name:<16} by {skill.creator:<12} "
             f"{money(skill.price_cents)}/execution  code {skill.code_hash[:12]}…"
         )
 
-    print("\n2) Validator exam — 20 hidden warehouse tasks (secret seed)")
     validator = Validator(secret_seed=20261220, episodes=20)
-    reports = {}
-    for skill in (greedy, pro, cheat):
-        report = validator.examine(skill)
-        reports[skill.skill_id] = report
-        verdict = "LICENSED" if report.licensed else "REJECTED"
-        print(
-            f"   {skill.name:<16} score {report.score:5.1f}/100  "
-            f"success {report.successes}/{report.episodes}  "
-            f"collisions {report.total_collisions}  cheat attempts {report.cheat_attempts}  "
-            f"-> {verdict}"
-        )
-        for reason in report.reasons:
-            print(f"      - {reason}")
+    print_exam(
+        skills,
+        validator,
+        "delivery",
+        "2) Validator exam — 20 hidden delivery tasks (secret seed)",
+    )
+    print_exam(
+        skills,
+        validator,
+        "inspection",
+        "3) Second workload — 20 hidden shelf-inspection tasks "
+        "(visit every checkpoint)",
+    )
+    print(
+        f"   {pro.name} is now licensed for: "
+        f"{', '.join(sorted(pro.licensed_workloads))} "
+        f"(delivery {pro.exam_scores['delivery']:.1f}, "
+        f"inspection {pro.exam_scores['inspection']:.1f})"
+    )
 
-    print("\n3) Robots try to rent skills")
+    print("\n4) Robots try to rent skills")
     market = RentalMarket(registry)
     for skill in (greedy, cheat):
         try:
@@ -59,7 +82,7 @@ def main() -> None:
         except ValueError as exc:
             print(f"   {skill.name}: rental refused — {exc}")
 
-    print(f"\n4) 20 paid executions of the licensed skill ({pro.name})")
+    print(f"\n5) 20 paid executions of the licensed skill ({pro.name})")
     # Deterministic outcome pattern: 18 successes, 2 failures.
     outcomes = [True] * 9 + [False] + [True] * 9 + [False]
     for i, success in enumerate(outcomes, 1):
@@ -73,13 +96,17 @@ def main() -> None:
             f" / subnet {money(entry.subnet_cents)}  reputation {entry.reputation_after:.1f}"
         )
 
-    print("\n5) Final standings")
-    print(f"   {'skill':<16} {'exam':>6} {'licensed':>9} {'rentals':>8} {'reputation':>11}")
-    for skill in registry.all():
-        rep = f"{skill.reputation:.1f}" if skill.reputation is not None else "-"
+    print("\n6) Leaderboard (60% exam + 40% live reputation)")
+    print(
+        f"   {'#':<3} {'skill':<16} {'exam':>6} {'reputation':>11} "
+        f"{'combined':>9} {'licensed':>9} {'rentals':>8}"
+    )
+    for entry in leaderboard(registry):
+        rep = f"{entry.reputation:.1f}" if entry.reputation is not None else "-"
         print(
-            f"   {skill.name:<16} {skill.exam_score:>6.1f} "
-            f"{'yes' if skill.licensed else 'no':>9} {skill.rentals:>8} {rep:>11}"
+            f"   {entry.rank:<3} {entry.name:<16} {entry.exam_score:>6.1f} "
+            f"{rep:>11} {entry.combined_score:>9.1f} "
+            f"{'yes' if entry.licensed else 'no':>9} {entry.rentals:>8}"
         )
     print("\n   Royalty balances")
     for account, cents in sorted(market.balances.items()):
