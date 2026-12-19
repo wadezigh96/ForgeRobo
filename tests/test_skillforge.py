@@ -145,8 +145,14 @@ class ValidatorExamTests(unittest.TestCase):
         self.assertGreater(report.total_illegal_actions, 0)
 
     def test_exam_is_deterministic(self):
+        # Same seed + same exam round (fresh skill) = identical exam.
+        # Re-examining the SAME skill deliberately derives fresh tasks
+        # (next round), even through a new Validator instance.
         first = self.validator.examine(self.pro)
-        second = Validator(secret_seed=20261220, episodes=20).examine(self.pro)
+        fresh_registry = SkillRegistry()
+        fresh_pro = fresh_registry.publish("PathfinderPro", "miner-bima", 120, PathfinderPro)
+        second = Validator(secret_seed=20261220, episodes=20).examine(fresh_pro)
+        self.assertEqual(first.exam_round, second.exam_round)
         self.assertEqual(first.score, second.score)
         self.assertEqual(first.successes, second.successes)
 

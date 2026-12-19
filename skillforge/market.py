@@ -6,22 +6,37 @@ The price always comes from the registry — a renter cannot name its own
 price, and may pin the price it saw (``expected_price_cents``) so a silent
 repricing refuses the rental instead of charging more.
 
-Reputation only moves on independent rentals: renting your own skill (or a
-rental validated by its own creator) still pays royalties but cannot move
-reputation, and repeated successes from the same renter count less each
-time, so wash-trading reputation gets expensive fast. If reputation falls
+Reputation only moves on independent rentals: renting your own skill, a
+rental validated by its own creator, or a rental validated by the renter
+itself still pays royalties but cannot move reputation, and repeated
+successes from the same renter count less each time, so wash-trading
+reputation gets expensive fast. Identities compare case-insensitively,
+so ``MINER-BIMA`` cannot disguise a self-rental. If reputation falls
 below the floor the skill automatically loses its license.
 
-Every rental re-verifies that the code being rented is byte-identical
-(by hash) to the code that passed the exam. Swapped code suspends the
-license on the spot; it must pass a fresh exam to rent again.
+Every rental re-verifies that the code being rented is identical (by
+hash, including runtime-monkeypatched methods and class attributes) to
+the code that passed the exam. Swapped code suspends the license on the
+spot; it must pass a fresh exam to rent again.
+
+Callers that have a real execution receipt should pass its
+``execution_id``: the same id can never be charged or counted twice, so
+a replayed rental report cannot double-charge or grief reputation.
+The ledger and balances are only exposed as copies — clearing a copy
+does not erase market history.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import math
+from dataclasses import dataclass
 
 from .environment import WORKLOADS
-from .registry import policy_code_hash, validate_price_cents
+from .registry import (
+    identity_key,
+    policy_code_hash,
+    validate_identity,
+    validate_price_cents,
+)
 
 REPUTATION_FLOOR = 60.0
 _REPUTATION_ALPHA = 0.15
@@ -31,17 +46,20 @@ _SHARES = (70, 20, 10)  # creator, validator, subnet (percent)
 def split_royalty(price_cents: int) -> tuple[int, int, int]:
     """(creator, validator, subnet) in cents; always sums to the price.
 
-    Largest-remainder rounding: floor each share, then hand the leftover
-    cents to the largest fractional parts (ties favour creator, then
-    validator). No cent is created or destroyed at any price, including
-    1-cent executions, and no share is off by a full cent from its exact
+    Largest-remainder rounding in exact integer arithmetic: floor each
+    share, then hand the leftover cents to the largest fractional parts
+    (ties favour creator, then validator). Integer math matters: with
+    floats, ``2 * 70 / 100`` and ``2 * 20 / 100`` do not tie exactly,
+    and the tie-break silently went to the wrong party at ~9% of prices.
+    No cent is created or destroyed at any price, including 1-cent
+    executions, and no share is off by a full cent from its exact
     percentage.
     """
     price_cents = validate_price_cents(price_cents)
-    exact = [price_cents * share / 100 for share in _SHARES]
-    parts = [int(value) for value in exact]
+    parts = [price_cents * share // 100 for share in _SHARES]
+    remainders = [price_cents * share % 100 for share in _SHARES]
     leftover = price_cents - sum(parts)
-    order = sorted(range(3), key=lambda i: (-(exact[i] - parts[i]), i))
+    order = sorted(range(3), key=lambda i: (-remainders[i], i))
     for i in order[:leftover]:
         parts[i] += 1
     return parts[0], parts[1], parts[2]
@@ -61,16 +79,27 @@ class LedgerEntry:
     workload: str = "delivery"
     self_rental: bool = False
     reputation_counted: bool = True
+    execution_id: str | None = None
 
 
-@dataclass
 class RentalMarket:
-    registry: object
-    ledger: list = field(default_factory=list)
-    balances: dict = field(default_factory=dict)
+    def __init__(self, registry):
+        self.registry = registry
+        self._ledger: list[LedgerEntry] = []
+        self._balances: dict[str, int] = {}
+
+    @property
+    def ledger(self) -> tuple[LedgerEntry, ...]:
+        """Read-only snapshot; mutating it cannot erase market history."""
+        return tuple(self._ledger)
+
+    @property
+    def balances(self) -> dict[str, int]:
+        """Copy of account balances (canonical, case-insensitive keys)."""
+        return dict(self._balances)
 
     def _credit(self, account: str, cents: int) -> None:
-        self.balances[account] = self.balances.get(account, 0) + cents
+        self._balances[account] = self._balances.get(account, 0) + cents
 
     def rent_and_execute(
         self,
@@ -80,16 +109,23 @@ class RentalMarket:
         success: bool,
         workload: str = "delivery",
         expected_price_cents: int | None = None,
+        execution_id: str | None = None,
     ):
-        if not isinstance(renter, str) or not renter.strip():
-            raise ValueError("renter must be a non-empty identity")
-        if not isinstance(validator, str) or not validator.strip():
-            raise ValueError("validator must be a non-empty identity")
+        renter = validate_identity(renter, "renter")
+        validator = validate_identity(validator, "validator")
         if type(success) is not bool:
             raise ValueError("success must be a boolean execution outcome")
-        if workload not in WORKLOADS:
+        if type(workload) is not str or workload not in WORKLOADS:
             raise ValueError(f"unknown workload {workload!r}; expected one of {WORKLOADS}")
-        renter, validator = renter.strip(), validator.strip()
+        if expected_price_cents is not None:
+            # True == 1 and 120.0 == 120 must not pin a price.
+            expected_price_cents = validate_price_cents(expected_price_cents)
+        if execution_id is not None:
+            execution_id = validate_identity(execution_id, "execution_id")
+            if any(e.execution_id == execution_id for e in self._ledger):
+                raise ValueError(
+                    f"execution {execution_id!r} already settled; refusing replay"
+                )
 
         skill = self.registry.get(skill_id)
         if skill.revoked:
@@ -110,6 +146,18 @@ class RentalMarket:
                 f"skill {skill.name!r} code changed since its exam; "
                 "license suspended until it passes a fresh exam"
             )
+        # A corrupt (NaN/inf/non-numeric) reputation must never rent:
+        # NaN comparisons are all False, so it would also never trigger
+        # the reputation floor.
+        if skill.reputation is not None and (
+            not isinstance(skill.reputation, (int, float))
+            or isinstance(skill.reputation, bool)
+            or not math.isfinite(skill.reputation)
+        ):
+            skill.suspend_license()
+            raise ValueError(
+                f"skill {skill.name!r} reputation state is corrupt; license suspended"
+            )
         price = validate_price_cents(skill.price_cents)
         if expected_price_cents is not None and expected_price_cents != price:
             raise ValueError(
@@ -118,12 +166,16 @@ class RentalMarket:
             )
 
         creator_c, validator_c, subnet_c = split_royalty(price)
-        self._credit(f"creator:{skill.creator}", creator_c)
-        self._credit(f"validator:{validator}", validator_c)
+        self._credit(f"creator:{identity_key(skill.creator)}", creator_c)
+        self._credit(f"validator:{identity_key(validator)}", validator_c)
         self._credit("subnet:skillforge", subnet_c)
 
-        self_rental = renter == skill.creator
-        reputation_counted = not self_rental and validator != skill.creator
+        self_rental = identity_key(renter) == identity_key(skill.creator)
+        reputation_counted = (
+            not self_rental
+            and identity_key(validator) != identity_key(skill.creator)
+            and identity_key(validator) != identity_key(renter)
+        )
         skill.rentals += 1
         if success and reputation_counted:
             skill.successes += 1
@@ -133,9 +185,9 @@ class RentalMarket:
             if success:
                 prior = sum(
                     1
-                    for e in self.ledger
+                    for e in self._ledger
                     if e.skill_id == skill_id
-                    and e.renter == renter
+                    and identity_key(e.renter) == identity_key(renter)
                     and e.success
                     and e.reputation_counted
                 )
@@ -162,9 +214,10 @@ class RentalMarket:
             workload=workload,
             self_rental=self_rental,
             reputation_counted=reputation_counted,
+            execution_id=execution_id,
         )
-        self.ledger.append(entry)
+        self._ledger.append(entry)
         return entry
 
     def total_paid_cents(self) -> int:
-        return sum(e.price_cents for e in self.ledger)
+        return sum(e.price_cents for e in self._ledger)

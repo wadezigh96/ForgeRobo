@@ -11,7 +11,14 @@ workload license the skill held.
 Licensing is per workload class (delivery / inspection) and is bound to
 the hash of the exact code examined. Reputation is history: passing a
 re-exam restores a license but never resets reputation earned (or lost)
-in the market.
+in the market — not even when the code changed since publish.
+
+The exam round lives on the skill, not on the validator instance, so
+presenting the skill to a fresh Validator cannot replay round-0 tasks.
+Each episode must run on a fresh policy instance: a factory returning
+the same object every time (cross-episode memory) fails the exam. And
+no license is issued on a handful of episodes, however lucky: below
+``MIN_EPISODES_FOR_LICENSE`` the exam is diagnostic only.
 """
 from __future__ import annotations
 
@@ -30,11 +37,14 @@ from .environment import (
     generate_task,
     run_episode,
     run_inspection_episode,
+    validate_seed,
+    validate_time_budget,
 )
 from .registry import policy_code_hash
 
 LICENSE_THRESHOLD = 70.0
 MIN_SUCCESS_RATE = 0.8
+MIN_EPISODES_FOR_LICENSE = 10
 _DEFAULT_MAX_STEPS = {"delivery": 160, "inspection": 240}
 
 
@@ -83,31 +93,31 @@ class Validator:
     ):
         if not isinstance(episodes, int) or isinstance(episodes, bool) or not 1 <= episodes <= 200:
             raise ValueError("episodes must be an integer between 1 and 200")
-        self._secret_seed = secret_seed
+        self._secret_seed = validate_seed(secret_seed)
         self.episodes = episodes
-        self.time_budget = time_budget
-        self._exam_counts: dict[str, int] = {}
+        self.time_budget = validate_time_budget(time_budget)
 
     def examine(self, skill, workload: str = "delivery") -> ExamReport:
-        if workload not in WORKLOADS:
+        if type(workload) is not str or workload not in WORKLOADS:
             raise ValueError(f"unknown workload {workload!r}; expected one of {WORKLOADS}")
 
         reasons = []
         # Bind the exam to the code that is actually present. If the code
-        # changed since publish, the old license/reputation belonged to
-        # different code: adopt the new hash and start from unlicensed.
+        # changed since publish, adopt the new hash and start from
+        # unlicensed — but reputation is market history and is NOT
+        # reset, or swapping code would whitewash a collapsed record.
         actual_hash = policy_code_hash(skill.factory)
         if actual_hash != skill.code_hash:
             skill.code_hash = actual_hash
             skill.suspend_license()
-            skill.reputation = None
             skill.exam_scores.clear()
             reasons.append("code changed since publish; examined as new code")
 
-        exam_round = self._exam_counts.get(skill.skill_id, 0)
-        self._exam_counts[skill.skill_id] = exam_round + 1
+        exam_round = skill.exam_count
+        skill.exam_count = exam_round + 1
 
         results = []
+        seen_policies: list = []  # kept alive so ids cannot be recycled
         for episode in range(self.episodes):
             if workload == "inspection":
                 task = generate_inspection_task(
@@ -117,7 +127,14 @@ class Validator:
             else:
                 task = generate_task(self._secret_seed, episode, exam_round=exam_round)
                 runner = run_episode
-            results.append(self._run_one(skill, task, runner, workload))
+            results.append(
+                self._run_one(skill, task, runner, workload, seen_policies)
+            )
+        if any(r.error == "factory_reused_instance" for r in results):
+            reasons.append(
+                "factory returned the same policy instance for multiple "
+                "episodes (cross-episode memory); those episodes failed"
+            )
 
         successes = sum(1 for r in results if r.success)
         success_rate = successes / self.episodes
@@ -153,8 +170,16 @@ class Validator:
             reasons.append(f"score {score:.1f} below license threshold {LICENSE_THRESHOLD:.0f}")
 
         score = round(score, 1)
+        if self.episodes < MIN_EPISODES_FOR_LICENSE:
+            reasons.append(
+                f"only {self.episodes} episode(s); licensing requires at "
+                f"least {MIN_EPISODES_FOR_LICENSE}"
+            )
         passed = (
-            score >= LICENSE_THRESHOLD and success_rate >= MIN_SUCCESS_RATE and cheats == 0
+            score >= LICENSE_THRESHOLD
+            and success_rate >= MIN_SUCCESS_RATE
+            and cheats == 0
+            and self.episodes >= MIN_EPISODES_FOR_LICENSE
         )
         skill.exam_scores[workload] = score
         skill.exam_score = skill.exam_scores.get("delivery", score)
@@ -192,7 +217,9 @@ class Validator:
             timed_out_episodes=timed_out,
         )
 
-    def _run_one(self, skill, task, runner, workload: str) -> EpisodeResult:
+    def _run_one(
+        self, skill, task, runner, workload: str, seen_policies: list
+    ) -> EpisodeResult:
         """One episode; a crashing/hanging factory fails it, never the exam."""
         try:
             with episode_time_limit(self.time_budget):
@@ -205,13 +232,21 @@ class Validator:
                 error="timeout",
                 timed_out=True,
             )
-        except Exception as exc:
+        except BaseException as exc:  # incl. SystemExit from the factory
             return EpisodeResult(
                 success=False,
                 steps=0,
                 optimal_steps=task.optimal_steps,
                 error=f"factory_error:{type(exc).__name__}",
             )
+        if any(policy is seen for seen in seen_policies):
+            return EpisodeResult(
+                success=False,
+                steps=0,
+                optimal_steps=task.optimal_steps,
+                error="factory_reused_instance",
+            )
+        seen_policies.append(policy)
         return runner(
             policy,
             task,

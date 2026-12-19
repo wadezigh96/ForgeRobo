@@ -22,6 +22,7 @@ needs a real sandbox (see README), which production must add.
 from __future__ import annotations
 
 import itertools
+import math
 import random
 import signal
 import threading
@@ -42,9 +43,51 @@ FORBIDDEN_KEYS = frozenset(
 
 WORKLOADS = ("delivery", "inspection")
 DEFAULT_TIME_BUDGET = 2.0  # seconds of wall clock per episode
+MAX_TIME_BUDGET = 60.0  # a budget beyond this is a disabled timeout
 _MAX_GRID = 50
 _MAX_STEPS_LIMIT = 10_000
 _MAX_CHECKPOINTS = 6
+_MAX_SEED_BITS = 256
+_MAX_EPISODE = 1_000_000
+
+
+def validate_time_budget(seconds) -> float | None:
+    """Return a sane episode budget (or None for explicitly unbounded)."""
+    if seconds is None:
+        return None
+    if (
+        not isinstance(seconds, (int, float))
+        or isinstance(seconds, bool)
+        or not math.isfinite(seconds)
+        or not 0 < seconds <= MAX_TIME_BUDGET
+    ):
+        raise ValueError(
+            f"time budget must be a finite number in (0, {MAX_TIME_BUDGET:g}] seconds"
+        )
+    return float(seconds)
+
+
+def validate_seed(secret_seed) -> int:
+    """Seeds are integers; anything else invites derivation collisions.
+
+    ``generate_task("1:2", 3)`` and ``generate_task(1, "2:3")`` used to
+    derive the identical task because both were interpolated into the
+    same string. Production seeds must additionally be high-entropy
+    (a date-like seed is brute-forceable); that cannot be checked here.
+    """
+    if not isinstance(secret_seed, int) or isinstance(secret_seed, bool):
+        raise ValueError("secret seed must be an integer")
+    if secret_seed.bit_length() > _MAX_SEED_BITS:
+        raise ValueError("secret seed is unreasonably large")
+    return secret_seed
+
+
+def _validate_episode_round(episode, exam_round) -> None:
+    for name, value in (("episode", episode), ("exam_round", exam_round)):
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise ValueError(f"{name} must be an integer")
+        if not 0 <= value <= _MAX_EPISODE:
+            raise ValueError(f"{name} must be between 0 and {_MAX_EPISODE}")
 
 
 class EpisodeTimeout(BaseException):
@@ -79,16 +122,23 @@ class Observation(Mapping):
     def __setattr__(self, name, value):
         raise AttributeError("observation is immutable")
 
-    def __getitem__(self, key):
-        if key in FORBIDDEN_KEYS:
+    def _guard(self, key) -> None:
+        # Non-string keys are rejected without hashing/comparing them, so
+        # a hostile key object (unhashable, evil __eq__/__hash__) cannot
+        # crash or confuse the guard. Case variants of forbidden keys
+        # ("FULL_MAP") are still recorded as cheat attempts.
+        if type(key) is not str:
+            raise KeyError(key)
+        if key.casefold() in FORBIDDEN_KEYS:
             _OBSERVATION_LOGS[self].append(key)
             raise PermissionError(f"observation does not expose {key!r}")
+
+    def __getitem__(self, key):
+        self._guard(key)
         return self._data[key]
 
     def get(self, key, default=None):  # same guard as __getitem__
-        if key in FORBIDDEN_KEYS:
-            _OBSERVATION_LOGS[self].append(key)
-            raise PermissionError(f"observation does not expose {key!r}")
+        self._guard(key)
         return self._data.get(key, default)
 
     def __iter__(self):
@@ -106,11 +156,10 @@ def episode_time_limit(seconds: float | None):
     no signal to deliver, so callers also check a deadline between steps;
     a single blocking call off-thread is a documented sandbox concern.
     """
+    seconds = validate_time_budget(seconds)
     if seconds is None:
         yield
         return
-    if not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or seconds <= 0:
-        raise ValueError("time budget must be a positive number of seconds")
     if threading.current_thread() is not threading.main_thread() or not hasattr(
         signal, "setitimer"
     ):
@@ -210,6 +259,8 @@ def generate_task(
     Round 0 keeps the original derivation exactly.
     """
     _validate_grid(width, height)
+    secret_seed = validate_seed(secret_seed)
+    _validate_episode_round(episode, exam_round)
     if exam_round == 0:
         rng = random.Random(f"skillforge:{secret_seed}:{episode}")
     else:
@@ -242,6 +293,8 @@ def generate_inspection_task(
     capped so that stays trivial).
     """
     _validate_grid(width, height)
+    secret_seed = validate_seed(secret_seed)
+    _validate_episode_round(episode, exam_round)
     if not isinstance(checkpoints, int) or isinstance(checkpoints, bool):
         raise ValueError("checkpoints must be an integer")
     if not 1 <= checkpoints <= _MAX_CHECKPOINTS:
@@ -431,6 +484,7 @@ class InspectionEnv(_GridEnv):
 
 
 def _run(policy, env: _GridEnv, time_budget: float | None) -> EpisodeResult:
+    time_budget = validate_time_budget(time_budget)
     error = None
     timed_out = False
     deadline = None if time_budget is None else time.monotonic() + time_budget
@@ -447,7 +501,13 @@ def _run(policy, env: _GridEnv, time_budget: float | None) -> EpisodeResult:
                     break
                 except EpisodeTimeout:
                     raise
-                except Exception as exc:  # a crashing skill simply fails
+                except BaseException as exc:
+                    # A crashing skill simply fails — including one that
+                    # raises SystemExit/KeyboardInterrupt to kill the
+                    # validator process. (Operator Ctrl-C landing exactly
+                    # inside act() is indistinguishable and is absorbed
+                    # the same way; it can be pressed again between
+                    # episodes.)
                     error = f"skill_error:{type(exc).__name__}"
                     break
                 env.step(action)

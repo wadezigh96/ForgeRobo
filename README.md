@@ -17,8 +17,10 @@ publishable, testable, rentable goods:
    generated from a secret seed, across two workload classes: **delivery**
    (pickup → dropoff) and **shelf inspection** (visit every checkpoint).
    It only sees what a real robot would sense: its position, its goal,
-   nearby obstacles. It cannot see the map, the task list, or the seed —
-   trying to peek is detected and fails the exam outright. Re-exams derive
+   nearby obstacles. Through its observation it cannot see the map, the
+   task list, or the seed — trying to peek through the observation
+   (including case variants like `FULL_MAP`) is recorded and fails the
+   exam outright. Re-exams derive
    a fresh task set, so a memorised exam is worthless. Score 0–100:
    success, efficiency, safety (collisions hurt), consistency.
 3. **Only licensed skills can be rented**, per workload class, and the
@@ -60,7 +62,8 @@ gate:
 - **Unmemorisable hidden exams** (secret seed, fresh tasks every re-exam)
   in front of the registry, so listing a skill is not the same as being
   trusted to rent it.
-- **Cheat evidence a skill cannot erase**, and a license bound to the
+- **Cheat evidence a skill cannot erase through its observation**, and a
+  license bound to the
   hash of the examined code: swap the code, lose the license until a
   fresh exam.
 - **Reputation that can revoke**, moving only on independent rentals and
@@ -77,7 +80,7 @@ Python 3.10+, standard library only. No installs, no keys, no network.
 
 ```bash
 python3 demo.py                      # full story, deterministic
-python3 -m unittest discover -s tests -v   # 77 tests, incl. attacks
+python3 -m unittest discover -s tests -v   # 101 tests, incl. 55 attacks
 ```
 
 Demo result (20 hidden delivery tasks + 20 hidden inspection tasks, then
@@ -103,25 +106,45 @@ prototype and now fails safely:
 - **Infinite loop / sleeping skill** — every episode has a step limit and
   a wall-clock budget; the timeout cannot be swallowed by
   `except Exception`, and a hanging or crashing policy factory fails its
-  own exam, never the validator.
+  own exam, never the validator. A skill raising `SystemExit` or
+  `KeyboardInterrupt` to kill the validator just fails its episode.
 - **Cheat-evidence erasure** — observations are immutable and hold no
   reference to the access log, so a skill cannot rewrite its position or
-  clear the record of its peeking attempts.
+  clear the record of its peeking attempts through the observation.
 - **Illegal / hostile return values** — non-string actions (including
   objects with a hostile `__eq__`) are counted illegal without ever being
-  compared or hashed.
-- **Code swap after licensing** — every rental re-hashes the policy;
-  different code suspends the license until a fresh exam.
-- **Reputation gaming** — self-rentals and creator-validated rentals pay
-  royalties but never move reputation; repeated successes from one renter
-  count less each time; failures always count at full weight.
+  compared or hashed; hostile observation keys are rejected unhashed.
+- **Code swap after licensing** — every rental re-hashes the policy
+  (source, bytecode, constants, class attributes), so swapping the
+  factory, monkeypatching a method, or tweaking a class attribute all
+  suspend the license until a fresh exam.
+- **Reputation gaming** — self-rentals, creator-validated rentals and
+  renter-validated rentals pay royalties but never move reputation;
+  identities compare case-insensitively so `MINER-BIMA` cannot disguise
+  a self-rental; repeated successes from one renter count less each
+  time; failures always count at full weight. A collapsed reputation
+  cannot be whitewashed by swapping code, publishing a new version, or
+  republishing after a revoke — history follows the skill name.
 - **Price/royalty abuse** — prices must be integer cents within a sane
   cap (no bool/float/astronomical prices), renters can pin the price they
-  saw, and royalty rounding always sums exactly to the price.
+  saw, and royalty rounding (exact integer arithmetic, ties favour the
+  creator) always sums exactly to the price. A settled `execution_id`
+  can never be charged or counted twice, and the ledger/balances are
+  only exposed as copies.
 - **Registry abuse** — only the creator can revoke or version a skill;
-  duplicate names are caught across case/whitespace variants.
-- **Exam memorisation** — each re-exam derives fresh hidden tasks, and
-  cheating in one workload strips licenses in all of them.
+  duplicate names are caught across case/whitespace variants, revoked
+  names cannot be squatted by another creator, and invisible-character
+  lookalike identities (`Sorter` + zero-width joiner) are rejected.
+- **Exam memorisation** — the exam round lives on the skill, so each
+  re-exam derives fresh hidden tasks even through a brand-new validator;
+  a factory returning the same policy instance every episode
+  (cross-episode memory) fails; no license is issued on fewer than 10
+  episodes; cheating in one workload strips licenses in all of them.
+- **Invalid parameters** — NaN/inf/absurd time budgets, non-integer
+  seeds/episodes/rounds (which used to collide in task derivation),
+  bool/float price pins, negative leaderboard limits and NaN
+  reputation/score state are all rejected or quarantined instead of
+  silently corrupting results.
 
 ## How the pieces map to Konnex PoPW
 
@@ -157,14 +180,21 @@ prototype and now fails safely:
   cents, not on-chain settlement.
 - Exam tasks are generated, not recorded from real robots; sensor bundles
   are simulated.
-- Identities (creator/renter/validator) are plain strings with no
-  authentication yet; production binds them to signed subnet identities,
-  which is also what makes sybil-renter resistance real.
+- Identities (creator/renter/validator) are plain, case-insensitive
+  strings with no authentication yet; production binds them to signed
+  subnet identities, which is also what makes sybil-renter resistance
+  real. Anyone who can call the market API can assert an execution
+  outcome; `execution_id` replay protection only helps when callers
+  supply real receipt ids.
 - Anti-cheat here is observation isolation + attempt logging + episode
   time/step budgets, all in-process. A skill determined to inspect
-  interpreter internals needs sandboxed execution and hardware attestation
-  (TEE) as in Konnex's PoPW design; the episode timeout uses SIGALRM on
-  the main thread.
+  interpreter internals — importing the environment module to clear the
+  cheat log, disabling SIGALRM, mutating registry/market objects it can
+  reach, or sharing state through class variables — needs sandboxed
+  execution and hardware attestation (TEE) as in Konnex's PoPW design;
+  the episode timeout uses SIGALRM on the main thread. The validator
+  seed must be high-entropy in production (the demo seed is public and
+  date-like, hence brute-forceable).
 - Solo-built prototype; no third-party audit yet.
 
 ## License

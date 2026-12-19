@@ -3,12 +3,15 @@
 Combined score = 60% validator exam + 40% reputation. A skill that has
 never been rented has reputation equal to its exam score (set at
 licensing), so new skills rank on the exam alone; a skill whose real
-executions disappoint sinks below skills it once outscored, and a
-rejected skill (no reputation) ranks on its exam score only.
+executions disappoint sinks below skills it once outscored. A rejected
+skill has no reputation, so its combined score is 60% of its exam
+score. Non-finite scores/reputations (corrupt state) never reach the
+board or its JSON export, where NaN would produce invalid JSON.
 """
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -36,14 +39,28 @@ class LeaderboardEntry:
         return data
 
 
+def _finite(value) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
 def leaderboard(registry, limit: int | None = None) -> list[LeaderboardEntry]:
     """Rank every examined skill, best combined score first."""
-    examined = [s for s in registry.all() if s.exam_score is not None]
+    if limit is not None and (
+        not isinstance(limit, int) or isinstance(limit, bool) or limit < 0
+    ):
+        raise ValueError("limit must be a non-negative integer or None")
+    examined = [s for s in registry.all() if _finite(s.exam_score)]
+
+    def reputation(skill):
+        return skill.reputation if _finite(skill.reputation) else None
 
     def combined(skill) -> float:
-        reputation_part = (
-            REPUTATION_WEIGHT * skill.reputation if skill.reputation is not None else 0.0
-        )
+        rep = reputation(skill)
+        reputation_part = REPUTATION_WEIGHT * rep if rep is not None else 0.0
         return round(EXAM_WEIGHT * skill.exam_score + reputation_part, 1)
 
     examined.sort(key=lambda s: (-combined(s), -s.exam_score, s.name))
@@ -56,7 +73,7 @@ def leaderboard(registry, limit: int | None = None) -> list[LeaderboardEntry]:
             name=skill.name,
             creator=skill.creator,
             exam_score=skill.exam_score,
-            reputation=skill.reputation,
+            reputation=reputation(skill),
             combined_score=combined(skill),
             licensed=skill.licensed and not skill.revoked,
             licensed_workloads=tuple(sorted(skill.licensed_workloads)),

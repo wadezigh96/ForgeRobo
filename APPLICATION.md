@@ -7,9 +7,9 @@ Identity used: wadezigh96 / wkamz. No real name anywhere.
 
 SkillForge
 
-## One-line pitch (133/140 characters)
+## One-line pitch (119/140 characters)
 
-The hidden-exam licensing gate for Konnex robot skills: no skill rents until validators prove it, uncheatably, on tasks it never saw.
+The hidden-exam licensing gate for Konnex robot skills: no skill rents until validators prove it on tasks it never saw.
 
 ## Category
 
@@ -40,9 +40,10 @@ market.
 - **Unmemorisable hidden exams.** Skills are examined on tasks generated
   from a secret seed, with a fresh task set on every re-exam. A skill
   cannot train on the exam, because it never sees it.
-- **Cheat evidence that cannot be erased.** Observations are immutable
-  and hold no reference to the access log; a skill that tries to read
-  hidden state is caught, and cannot delete the record of trying.
+- **Cheat evidence that cannot be erased through the observation.**
+  Observations are immutable and hold no reference to the access log; a
+  skill that tries to read hidden state through its observation is
+  caught, and cannot delete the record of trying.
 - **License bound to examined code.** The license is tied to the hash of
   the exact policy code that passed. Swap the code and the license
   suspends itself until a fresh exam — rented code is examined code.
@@ -60,8 +61,8 @@ proof that a skill deserved to be rented in the first place.
 
 ## Stage
 
-Prototype — working code, deterministic demo, 77 automated tests including
-31 attack tests. Not slideware: `python3 demo.py` runs the whole loop
+Prototype — working code, deterministic demo, 101 automated tests including
+55 attack tests. Not slideware: `python3 demo.py` runs the whole loop
 (publish → hidden exams in two workload classes → license → 20 paid
 executions → royalty split → leaderboard).
 
@@ -75,8 +76,9 @@ executions → royalty split → leaderboard).
   and shelf inspection (visit every checkpoint): 20 hidden tasks each
   from a secret seed, fresh task set on every re-exam so the exam cannot
   be memorised. The skill only receives immutable robot-like observations
-  (position, goal, sensor radius); reading hidden state is detected,
-  cannot be erased by the skill, and fails the exam. Episodes have step
+  (position, goal, sensor radius); reading hidden state through the
+  observation is detected, cannot be erased through the observation,
+  and fails the exam. Episodes have step
   and wall-clock budgets, so a looping or sleeping skill times out
   instead of hanging the validator. Scoring: success 50, efficiency 25,
   safety 15, consistency 10; license threshold 70 with ≥80% success,
@@ -96,9 +98,13 @@ executions → royalty split → leaderboard).
 - Leaderboard (60% exam + 40% live reputation) and JSON export of exam
   reports and the leaderboard, shaped for posting subnet weights.
 - Hardening proven by attack tests: infinite-loop/sleeping skills,
-  cheat-evidence erasure, hostile return values, code swap after
-  licensing, reputation wash-trading, price/royalty abuse, stranger
-  revoke/version, exam memorisation.
+  cheat-evidence erasure, hostile return values, code swap and
+  monkeypatching after licensing, reputation wash-trading (including
+  case-variant self-rentals and reputation whitewashing via new
+  versions), price/royalty abuse, stranger revoke/version, exam
+  memorisation and replay through a fresh validator, singleton-factory
+  cross-episode memory, `SystemExit` process-kill attempts, rental
+  replay via settled execution ids, and NaN/invalid-parameter abuse.
 
 ## Demo link
 
@@ -140,9 +146,12 @@ acceptance — understood.
 - Warehouse is a deterministic 2D grid simulation, not physical robots.
 - Not yet connected to Konnex testnet; payments are a local ledger.
 - Anti-cheat is observation isolation + attempt logging + episode
-  step/time budgets, in-process; production needs sandboxed execution
-  and TEE attestation per PoPW design. Identities are plain strings
-  until bound to signed subnet identities.
+  step/time budgets, in-process; a skill that inspects interpreter
+  internals (imports the environment, disables the timeout signal,
+  mutates reachable objects) needs sandboxed execution and TEE
+  attestation per PoPW design. Identities are plain case-insensitive
+  strings until bound to signed subnet identities, and the validator
+  seed must be high-entropy in production (the demo seed is public).
 - Solo team; no third-party audit yet.
 
 ## Tech call note (for the builder, not the form)

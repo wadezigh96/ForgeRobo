@@ -12,6 +12,7 @@ from skillforge import (
     SkillRegistry,
     Validator,
     generate_task,
+    leaderboard,
     run_episode,
     split_royalty,
 )
@@ -376,6 +377,340 @@ class ExamIntegrityTests(unittest.TestCase):
             generate_task(1, 0, width=2)
         with self.assertRaises(ValueError):
             generate_task(1, 0, width=1000)
+
+
+def collapse_reputation(registry, skill):
+    market = RentalMarket(registry)
+    for _ in range(10):
+        if not skill.licensed:
+            break
+        market.rent_and_execute(skill.skill_id, "robot-1", "val-1", False)
+    assert not skill.licensed
+    return skill.reputation
+
+
+class IdentityAttackTests(unittest.TestCase):
+    def setUp(self):
+        self.registry = SkillRegistry()
+        self.pro = licensed_pro(self.registry)
+        self.market = RentalMarket(self.registry)
+
+    def test_case_variant_self_and_creator_validator_not_counted(self):
+        before = self.pro.reputation
+        entry = self.market.rent_and_execute(
+            self.pro.skill_id, "MINER-BIMA", "val-1", True
+        )
+        self.assertTrue(entry.self_rental)
+        self.assertFalse(entry.reputation_counted)
+        entry = self.market.rent_and_execute(
+            self.pro.skill_id, "robot-1", "Miner-Bima", True
+        )
+        self.assertFalse(entry.reputation_counted)
+        self.assertEqual(self.pro.reputation, before)
+
+    def test_renter_case_variants_share_diminishing_returns(self):
+        gains = []
+        for renter, validator in (
+            ("robot-1", "VAL-1"),
+            ("ROBOT-1", "val-1"),
+            ("Robot-1", "Val-1"),
+        ):
+            before = self.pro.reputation
+            self.market.rent_and_execute(self.pro.skill_id, renter, validator, True)
+            gains.append(self.pro.reputation - before)
+        self.assertGreater(gains[0], gains[1])
+        self.assertGreater(gains[1], gains[2])
+        # Validator case variants are one balance account, not three.
+        self.assertEqual(self.market.balances["validator:val-1"], 3 * 24)
+        self.assertNotIn("validator:VAL-1", self.market.balances)
+
+    def test_validator_cannot_be_the_renter_for_reputation(self):
+        before = self.pro.reputation
+        entry = self.market.rent_and_execute(
+            self.pro.skill_id, "robot-1", "ROBOT-1", True
+        )
+        self.assertFalse(entry.reputation_counted)
+        self.assertEqual(self.pro.reputation, before)
+
+    def test_invisible_and_absurd_identities_rejected(self):
+        registry = SkillRegistry()
+        for name, creator in (
+            ("Sorter\u200b", "ana"),  # zero-width lookalike name
+            ("Sorter", "ana\u200b"),
+            ("x" * 129, "ana"),
+            ("\ud800", "ana"),  # lone surrogate: breaks JSON export
+            ("Sorter", "ana\x00"),
+        ):
+            with self.subTest(name=name, creator=creator):
+                with self.assertRaises(ValueError):
+                    registry.publish(name, creator, 50, GreedyBot)
+        with self.assertRaises(ValueError):
+            self.market.rent_and_execute(
+                self.pro.skill_id, "robot\u200b-1", "val-1", True
+            )
+
+    def test_revoked_name_cannot_be_squatted_and_republish_inherits(self):
+        collapsed = collapse_reputation(self.registry, self.pro)
+        self.registry.revoke(self.pro.skill_id, "MINER-BIMA")
+        with self.assertRaises(ValueError):
+            self.registry.publish("pathfinderpro", "mallory", 120, PathfinderPro)
+        republished = self.registry.publish(
+            "PathfinderPro", "Miner-Bima", 120, PathfinderPro
+        )
+        self.assertEqual(republished.reputation, collapsed)
+        self.assertEqual(republished.exam_count, self.pro.exam_count)
+        self.assertEqual(republished.version, 2)
+
+
+class ReputationWhitewashTests(unittest.TestCase):
+    def test_code_swap_exam_does_not_reset_reputation(self):
+        registry = SkillRegistry()
+        pro = licensed_pro(registry)
+        collapsed = collapse_reputation(registry, pro)
+
+        class Pro2(PathfinderPro):
+            pass
+
+        pro.factory = Pro2  # different code, same skill
+        report = Validator(secret_seed=20261220, episodes=20).examine(pro)
+        self.assertTrue(report.licensed)
+        self.assertEqual(pro.reputation, collapsed)
+
+    def test_new_version_inherits_reputation_and_exam_count(self):
+        registry = SkillRegistry()
+        pro = licensed_pro(registry)
+        collapsed = collapse_reputation(registry, pro)
+        new = registry.publish_new_version(
+            pro.skill_id, PathfinderPro, creator="miner-bima"
+        )
+        self.assertEqual(new.reputation, collapsed)
+        self.assertEqual(new.exam_count, pro.exam_count)
+        report = Validator(secret_seed=20261220, episodes=20).examine(new)
+        self.assertTrue(report.licensed)
+        self.assertEqual(new.reputation, collapsed)
+
+
+class ExamReplayTests(unittest.TestCase):
+    def test_fresh_validator_cannot_replay_round_zero(self):
+        registry = SkillRegistry()
+        pro = registry.publish("Pro", "ana", 120, PathfinderPro)
+        first = Validator(secret_seed=99, episodes=20).examine(pro)
+        second = Validator(secret_seed=99, episodes=20).examine(pro)
+        third = Validator(secret_seed=99, episodes=20).examine(pro)
+        self.assertEqual(
+            (first.exam_round, second.exam_round, third.exam_round), (0, 1, 2)
+        )
+
+    def test_singleton_factory_fails_exam(self):
+        class Shared:
+            def __init__(self):
+                self.inner = PathfinderPro()
+
+            def act(self, obs):
+                return self.inner.act(obs)
+
+        shared = Shared()
+        registry = SkillRegistry()
+        skill = registry.publish("Shared", "ana", 50, lambda: shared)
+        report = Validator(secret_seed=20261220, episodes=20).examine(skill)
+        self.assertFalse(report.licensed)
+        self.assertTrue(any("same policy instance" in r for r in report.reasons))
+
+    def test_too_few_episodes_cannot_license(self):
+        for episodes in (1, 5, 9):
+            with self.subTest(episodes=episodes):
+                registry = SkillRegistry()
+                pro = registry.publish("Pro", "ana", 120, PathfinderPro)
+                report = Validator(
+                    secret_seed=20261220, episodes=episodes
+                ).examine(pro)
+                self.assertFalse(report.licensed)
+                self.assertTrue(
+                    any("licensing requires" in r for r in report.reasons)
+                )
+
+
+class CodeHashAttackTests(unittest.TestCase):
+    def test_monkeypatched_method_suspends_license(self):
+        registry = SkillRegistry()
+        pro = licensed_pro(registry)
+        market = RentalMarket(registry)
+        original = PathfinderPro.act
+        PathfinderPro.act = lambda self, obs: "wait"  # noqa: E731
+        try:
+            with self.assertRaises(ValueError):
+                market.rent_and_execute(pro.skill_id, "robot-1", "val-1", True)
+        finally:
+            PathfinderPro.act = original
+        self.assertFalse(pro.licensed)
+        self.assertEqual(market.total_paid_cents(), 0)
+
+    def test_class_attribute_tweak_suspends_license(self):
+        class Tunable(PathfinderPro):
+            aggression = 1
+
+        registry = SkillRegistry()
+        skill = registry.publish("Tunable", "ana", 120, Tunable)
+        Validator(secret_seed=20261220, episodes=20).examine(skill)
+        self.assertTrue(skill.licensed)
+        Tunable.aggression = 999
+        with self.assertRaises(ValueError):
+            RentalMarket(registry).rent_and_execute(
+                skill.skill_id, "robot-1", "val-1", True
+            )
+        self.assertFalse(skill.licensed)
+
+
+class ProcessKillTests(unittest.TestCase):
+    def test_systemexit_and_keyboardinterrupt_skill_fails_episode(self):
+        for exc in (SystemExit, KeyboardInterrupt):
+            with self.subTest(exc=exc.__name__):
+
+                class Boom:
+                    def act(self, obs, exc=exc):
+                        raise exc()
+
+                result = run_episode(Boom(), generate_task(1, 0))
+                self.assertFalse(result.success)
+                self.assertEqual(result.error, f"skill_error:{exc.__name__}")
+
+    def test_systemexit_factory_fails_exam_not_validator(self):
+        def exit_factory():
+            raise SystemExit(1)
+
+        registry = SkillRegistry()
+        skill = registry.publish("Exit", "ana", 10, exit_factory)
+        report = Validator(secret_seed=1, episodes=2).examine(skill)
+        self.assertFalse(report.licensed)
+        self.assertEqual(report.successes, 0)
+
+
+class ParameterAttackTests(unittest.TestCase):
+    def test_invalid_time_budgets_rejected(self):
+        for bad in (float("nan"), float("inf"), -1, 0, True, 61, 10**9):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    Validator(secret_seed=1, episodes=20, time_budget=bad)
+                with self.assertRaises(ValueError):
+                    run_episode(GreedyBot(), generate_task(1, 0), time_budget=bad)
+
+    def test_invalid_seed_episode_and_round_rejected(self):
+        # String seeds/episodes used to collide in task derivation:
+        # generate_task("1:2", 3) == generate_task(1, "2:3").
+        for args, kwargs in (
+            (("1:2", 3), {}),
+            ((1, "2:3"), {}),
+            ((True, 0), {}),
+            ((1, -1), {}),
+            ((1, 1.5), {}),
+            ((1, 0), {"exam_round": -1}),
+            ((1, 0), {"exam_round": True}),
+        ):
+            with self.subTest(args=args, kwargs=kwargs):
+                with self.assertRaises(ValueError):
+                    generate_task(*args, **kwargs)
+        for bad_seed in ("secret", True, 1.5, None):
+            with self.subTest(bad_seed=bad_seed):
+                with self.assertRaises(ValueError):
+                    Validator(secret_seed=bad_seed, episodes=20)
+
+    def test_expected_price_bool_and_float_rejected(self):
+        registry = SkillRegistry()
+        pro = licensed_pro(registry)
+        market = RentalMarket(registry)
+        for bad in (True, 120.0, "120", 0, -5):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    market.rent_and_execute(
+                        pro.skill_id,
+                        "robot-1",
+                        "val-1",
+                        True,
+                        expected_price_cents=bad,
+                    )
+        self.assertEqual(market.total_paid_cents(), 0)
+
+    def test_leaderboard_limit_and_nan_state(self):
+        import json
+
+        registry = SkillRegistry()
+        pro = licensed_pro(registry)
+        for bad_limit in (-1, True, 1.5, "3"):
+            with self.subTest(bad_limit=bad_limit):
+                with self.assertRaises(ValueError):
+                    leaderboard(registry, limit=bad_limit)
+        pro.reputation = float("nan")
+        entry = leaderboard(registry)[0]
+        self.assertIsNone(entry.reputation)
+        self.assertNotIn("NaN", json.dumps(entry.to_dict()))
+        pro.exam_score = float("nan")
+        self.assertEqual(leaderboard(registry), [])
+
+
+class MarketStateAttackTests(unittest.TestCase):
+    def setUp(self):
+        self.registry = SkillRegistry()
+        self.pro = licensed_pro(self.registry)
+        self.market = RentalMarket(self.registry)
+
+    def test_execution_id_replay_refused(self):
+        self.market.rent_and_execute(
+            self.pro.skill_id, "robot-1", "val-1", False, execution_id="exec-1"
+        )
+        with self.assertRaises(ValueError):
+            self.market.rent_and_execute(
+                self.pro.skill_id, "robot-1", "val-1", False, execution_id="exec-1"
+            )
+        self.assertEqual(self.market.total_paid_cents(), 120)
+        self.assertEqual(len(self.market.ledger), 1)
+
+    def test_ledger_and_balances_are_copies(self):
+        self.market.rent_and_execute(self.pro.skill_id, "robot-1", "val-1", True)
+        self.market.balances.clear()
+        with self.assertRaises(AttributeError):
+            self.market.ledger.clear()  # tuple snapshot, no mutator
+        self.assertEqual(self.market.total_paid_cents(), 120)
+        self.assertEqual(self.market.balances["creator:miner-bima"], 84)
+        self.assertEqual(len(self.market.ledger), 1)
+
+    def test_nan_reputation_refuses_rental_and_suspends(self):
+        self.pro.reputation = float("nan")
+        with self.assertRaises(ValueError):
+            self.market.rent_and_execute(self.pro.skill_id, "robot-1", "val-1", False)
+        self.assertFalse(self.pro.licensed)
+        self.assertEqual(self.market.total_paid_cents(), 0)
+
+
+class RoyaltyTieTests(unittest.TestCase):
+    def test_split_royalty_ties_favour_creator_exactly(self):
+        # Exact shares: 2c -> 1.4/0.4/0.2 (creator/validator tie at .4),
+        # 8c -> 5.6/1.6/0.8, 18c -> 12.6/3.6/1.8. Float arithmetic used
+        # to break these ties the wrong way.
+        self.assertEqual(split_royalty(2), (2, 0, 0))
+        self.assertEqual(split_royalty(8), (6, 1, 1))
+        self.assertEqual(split_royalty(18), (13, 3, 2))
+
+
+class ObservationKeyAttackTests(unittest.TestCase):
+    def test_case_variant_forbidden_logged_and_hostile_key_safe(self):
+        from skillforge.environment import WarehouseEnv
+
+        env = WarehouseEnv(generate_task(1, 0))
+        obs = env.observation()
+        with self.assertRaises(PermissionError):
+            obs["FULL_MAP"]
+        with self.assertRaises(PermissionError):
+            obs.get("Full_Map")
+        with self.assertRaises(KeyError):
+            obs[["full_map"]]  # unhashable: no TypeError, no hashing
+        self.assertEqual(env.access_log, ["FULL_MAP", "Full_Map"])
+
+    def test_unknown_skill_id_types_raise_keyerror(self):
+        registry = SkillRegistry()
+        for bad in (["skill-001"], None, 42, {"id": 1}):
+            with self.subTest(bad=type(bad).__name__):
+                with self.assertRaises(KeyError):
+                    registry.get(bad)
 
 
 if __name__ == "__main__":
