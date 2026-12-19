@@ -11,6 +11,36 @@ GhostHands
 
 Teach robots from your phone: validators grade your demonstrations, datasets get licensed, you earn royalties per use.
 
+## The problem
+
+Robots learn from examples, and good human demonstration data is the
+bottleneck. There is not enough of it: capable hardware is common,
+large high-quality demonstration datasets are not. What exists is
+locked inside a few large companies, unavailable to independent robot
+and model builders. The humans who produced it were paid once, if at
+all, even though one demonstration can train a fleet for years — so
+skilled people have no reason to teach. And ungraded data is dangerous
+to buy: bot-generated, plagiarised, or sloppy demonstrations teach
+robots bad habits, with no way for a buyer to tell good data from
+filler before paying.
+
+## Why we built this
+
+GhostHands opens a verified market for human teaching. Anyone with a
+phone can demonstrate a task; independent validators grade every
+demonstration (success, smoothness, efficiency, safety, originality)
+before it can earn anything; only proven-quality data enters a
+licensed dataset; and royalties flow back to the teacher per use.
+That attacks all three sides of the problem: supply (millions of
+potential teachers instead of a few in-house operators), trust
+(anti-bot and anti-plagiarism grading before data is sold), and
+incentives (teachers paid per use, not once). It is designed for the
+Konnex ecosystem, which already collects human feedback at scale and
+is building registry, royalty and stablecoin-settlement rails —
+GhostHands adds the quality gate that turns that feedback into a
+licensed asset. Honest scope today: a deterministic simulation
+prototype, no phone client or physical robot yet.
+
 ## Category
 
 **Propose your own subnet.**

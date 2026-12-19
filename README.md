@@ -199,10 +199,21 @@ prototype and now fails safely:
 
 ## Also in this repository
 
-- **[GhostHands](ghosthands/)** — a second Konnex subnet prototype:
-  humans teach robots from their phone, validators grade the
-  demonstrations, quality datasets get licensed, and teachers earn
-  royalties per use. See [ghosthands/README.md](ghosthands/README.md).
+This repository holds two Konnex subnet prototypes:
+
+- **SkillForge** (this README) — *Problem:* robot skills do not
+  travel; every robot is reprogrammed from scratch, and a buyer
+  cannot trust an untested skill. *Why built:* a hidden-exam
+  licensing gate so only validator-proven skills can be rented, with
+  royalties to their creators.
+- **[GhostHands](ghosthands/)** — *Problem:* robots lack enough
+  high-quality human demonstration data; what exists is locked inside
+  large companies, teachers are never paid per use, and ungraded
+  bot/plagiarised data poisons training. *Why built:* a verified
+  market where anyone teaches robots from their phone, validators
+  grade the demonstrations, and quality datasets are licensed with
+  royalties back to the teachers. See
+  [ghosthands/README.md](ghosthands/README.md).
 
 ## License
 

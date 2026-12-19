@@ -10,6 +10,42 @@ independent validators grade every demonstration, the good ones enter a
 licensed dataset, and robot/model companies pay to license that dataset
 — with royalties flowing back to the human teachers per use.
 
+## The problem
+
+Robots learn from examples, and good human demonstration data is the
+bottleneck:
+
+- **There is not enough of it.** Capable robot hardware is common;
+  large, high-quality datasets of humans performing real tasks are
+  not. Training stalls waiting for examples.
+- **What exists is locked up.** The best demonstration data sits
+  inside a few large companies, collected by their own operators.
+  Independent robot and model builders cannot buy it at any price,
+  and the humans who produced it were paid once, if at all.
+- **Teachers are never paid per use.** A demonstration can train a
+  fleet for years, yet the person who taught it earns nothing after
+  the recording session — so skilled people have no reason to teach.
+- **Ungraded data poisons training.** Bot-generated, plagiarised, or
+  sloppy demonstrations mixed into a dataset teach robots bad habits,
+  and buyers have no way to tell good data from filler before paying.
+
+## Why we built this
+
+GhostHands opens a verified market for human teaching: anyone with a
+phone can demonstrate a task, independent validators grade the
+demonstration before it can earn anything, and only proven-quality
+data enters a licensed dataset — with royalties flowing back to the
+teacher every time that data is used. That solves the supply problem
+(millions of potential teachers instead of a few in-house operators),
+the trust problem (grading, anti-bot and anti-plagiarism checks before
+data is sold), and the incentive problem (teachers are paid per use,
+not once). It is built to live inside the Konnex ecosystem: Konnex
+already collects human feedback at scale and is building the registry,
+royalty and stablecoin-settlement rails; GhostHands adds the missing
+quality gate that turns that feedback into a licensed asset robots can
+safely learn from. Today this is a deterministic simulation prototype
+— no phone client or physical robot yet (see Honest limits).
+
 ![Architecture](docs/architecture.svg)
 
 ## How it works
