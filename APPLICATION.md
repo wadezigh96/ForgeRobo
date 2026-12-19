@@ -119,6 +119,27 @@ now applied to robot skill licensing. Committed to shipping SkillForge on
 Konnex: the exam/royalty design follows PoPW directly (signed task, policy
 trace, sensor bundle, independent validator scoring, paid verified work).
 
+## How this differs — SkillForge vs GhostHands vs Konnex core
+
+This repository holds two separate, complementary Konnex subnet
+prototypes. They share a validator pattern because Konnex subnets do,
+but they are not duplicates of each other, and neither replaces Konnex
+core rails:
+
+| | SkillForge (this subnet) | GhostHands (`ghosthands/`) |
+|---|---|---|
+| Commodity | A robot **skill** (policy code), rented per execution | Human **demonstration data**, licensed as a dataset |
+| Seller | Skill developer / miner | Human teacher with a phone |
+| Buyer | A robot (or fleet) that needs the skill now | A robot/model company that needs training data |
+| Validators judge | Skill **capability** on hidden exam tasks it never saw | Demonstration **quality and originality** (smoothness, efficiency, safety, anti-plagiarism) |
+| Risk prevented | A cheating, memorised, or unsafe skill being rented | Bot, plagiarised, or sloppy data poisoning training |
+| Key terms | exam · license · rent per execution | demonstration · grading · dataset license |
+
+Against Konnex core: Konnex plans the registry, royalty routing and
+stablecoin settlement rails. SkillForge is not another registry or
+market — it is the hidden-exam licensing gate in front of those rails,
+so a listed skill is not automatically a rentable skill.
+
 ## Grant ask
 
 Spark tier — $25,000, milestone-based, mapped to the Konnex roadmap:

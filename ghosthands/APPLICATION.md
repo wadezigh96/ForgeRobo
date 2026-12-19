@@ -26,7 +26,7 @@ filler before paying.
 
 ## Why we built this
 
-GhostHands opens a verified market for human teaching. Anyone with a
+GhostHands is a verified demonstration-data subnet. Anyone with a
 phone can demonstrate a task; independent validators grade every
 demonstration (success, smoothness, efficiency, safety, originality)
 before it can earn anything; only proven-quality data enters a
@@ -105,6 +105,28 @@ chains, now applied to verified human demonstration data. Committed to
 shipping GhostHands on Konnex: the design follows PoPW directly
 (canonical task instruction — signed in production — movement trace,
 sensor bundle, independent validator scoring, paid verified work).
+
+## How this differs — GhostHands vs SkillForge vs Konnex core
+
+This repository holds two separate, complementary Konnex subnet
+prototypes. They share a validator pattern because Konnex subnets do,
+but they are not duplicates of each other, and neither replaces Konnex
+core rails:
+
+| | GhostHands (this subnet) | SkillForge (repository root) |
+|---|---|---|
+| Commodity | Human **demonstration data**, licensed as a dataset | A robot **skill** (policy code), rented per execution |
+| Seller | Human teacher with a phone | Skill developer / miner |
+| Buyer | A robot/model company that needs training data | A robot (or fleet) that needs the skill now |
+| Validators judge | Demonstration **quality and originality** (smoothness, efficiency, safety, anti-plagiarism) | Skill **capability** on hidden exam tasks it never saw |
+| Risk prevented | Bot, plagiarised, or sloppy data poisoning training | A cheating, memorised, or unsafe skill being rented |
+| Key terms | demonstration · grading · dataset license | exam · license · rent per execution |
+
+Against Konnex core: Konnex plans the registry, royalty routing and
+stablecoin settlement rails. GhostHands is not another registry or
+model market — it is the quality gate for human teaching data in front
+of those rails, so raw demonstrations are not automatically sellable
+training data.
 
 ## Grant ask
 
