@@ -35,10 +35,9 @@ That attacks all three sides of the problem: supply (millions of
 potential teachers instead of a few in-house operators), trust
 (anti-bot and anti-plagiarism grading before data is sold), and
 incentives (teachers paid per use, not once). It is designed for the
-Konnex ecosystem, which already collects human feedback at scale and
-is building registry, royalty and stablecoin-settlement rails —
-GhostHands adds the quality gate that turns that feedback into a
-licensed asset. Honest scope today: a deterministic simulation
+Konnex ecosystem and its registry, royalty and
+stablecoin-settlement rails — GhostHands adds the quality gate that
+turns human teaching into a licensed asset. Honest scope today: a deterministic simulation
 prototype, no phone client or physical robot yet.
 
 ## Category
@@ -85,11 +84,11 @@ quality-proportional royalties).
 
 ## Why this complements Konnex core
 
-Konnex already collects human feedback at scale and plans model/policy
+Konnex plans model/policy
 registries, royalty routing, and stablecoin escrow. GhostHands does
 not rebuild any of that. It adds the missing quality gate for human
 data — grading, anti-bot/anti-plagiarism, and quality-proportional
-teacher royalties — so the feedback Konnex collects becomes a licensed
+teacher royalties — so human teaching becomes a licensed
 asset with provable quality, settled on Konnex rails.
 
 ## Demo link

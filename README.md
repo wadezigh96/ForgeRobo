@@ -1,7 +1,7 @@
-# SkillForge — the App Store for robot skills
+# SkillForge — the hidden-exam licensing gate for robot skills
 
 **Publish a robot skill. Pass a hidden validator exam. Earn royalties every
-time any robot on Earth rents it.**
+time a robot rents it.**
 
 Today every robot is reprogrammed for every job, by whoever owns it, from
 scratch. A brilliant parcel-sorting policy built in Jakarta cannot help a

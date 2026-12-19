@@ -39,10 +39,9 @@ teacher every time that data is used. That solves the supply problem
 (millions of potential teachers instead of a few in-house operators),
 the trust problem (grading, anti-bot and anti-plagiarism checks before
 data is sold), and the incentive problem (teachers are paid per use,
-not once). It is built to live inside the Konnex ecosystem: Konnex
-already collects human feedback at scale and is building the registry,
+not once). It is built to live inside the Konnex ecosystem: Konnex is building the registry,
 royalty and stablecoin-settlement rails; GhostHands adds the missing
-quality gate that turns that feedback into a licensed asset robots can
+quality gate that turns human teaching into a licensed asset robots can
 safely learn from. Today this is a deterministic simulation prototype
 — no phone client or physical robot yet (see Honest limits).
 
@@ -91,8 +90,8 @@ $211.99 and the beginner $166.01 in quality-proportional royalties.
 
 ## Why this fits Konnex
 
-Konnex already collects human feedback at scale to train robot
-behaviour. GhostHands turns that feedback into a *verified
+Konnex policies are trained on human demonstrations and feedback.
+GhostHands turns human teaching into a *verified
 demonstration market* that complements — not duplicates — the Konnex
 core (model/policy registry, royalty routing, stablecoin escrow):
 
