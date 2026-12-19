@@ -38,12 +38,38 @@ publishable, testable, rentable goods:
 
 ![SkillForge architecture](docs/architecture.svg)
 
-This is Konnex's core vision as a market: robots licensing intelligence on
-demand and paying for verified physical work. The existing Konnex subnets
-(drone navigation, roboarm, SLAM) prove miners can compete on one workload.
-SkillForge is the layer where the winning intelligence itself becomes the
-product — one subnet that makes every other subnet's best policies rentable
-by every robot.
+This is Konnex's core vision with a gate in front of it: robots licensing
+intelligence on demand and paying for verified physical work — but only
+after the intelligence has proven itself on tasks it never saw. The
+existing Konnex subnets (drone navigation, roboarm, SLAM) prove miners can
+compete on one workload. SkillForge is the exam and licensing layer where
+the winning intelligence itself becomes a trustworthy product — one subnet
+that makes every other subnet's best policies safely rentable by every
+robot.
+
+## Alignment with the Konnex roadmap
+
+Konnex core already plans the market rails: a model/policy registry with
+owners, versions, stake, reputation and royalty routing; a publish →
+compete → gate → deploy → settle lifecycle; Phase 1 mainnet stablecoin
+escrow, payout routers and hardened registries; Phase 2 robot-to-robot
+contracts with stablecoin deposits. SkillForge does not duplicate those
+rails. It supplies the piece that makes them safe to open — the licensing
+gate:
+
+- **Unmemorisable hidden exams** (secret seed, fresh tasks every re-exam)
+  in front of the registry, so listing a skill is not the same as being
+  trusted to rent it.
+- **Cheat evidence a skill cannot erase**, and a license bound to the
+  hash of the examined code: swap the code, lose the license until a
+  fresh exam.
+- **Reputation that can revoke**, moving only on independent rentals and
+  never resetting on re-exam — the live half of the gate after the exam
+  half.
+- Sequenced with the roadmap: subnet weights on testnet today, rental
+  escrow and royalty split riding Phase 1 stablecoin settlement rails,
+  machine-to-machine skill rental as a Phase 2 robot-to-robot contract
+  pattern, sandboxed execution + TEE attestation per PoPW design.
 
 ## Run it
 
@@ -107,16 +133,19 @@ prototype and now fails safely:
 | Independent validator scoring | Hidden-seed exam per workload: success / efficiency / safety / consistency |
 | Stablecoin settlement for verified work | Per-execution rental with automatic 70/20/10 royalty split |
 
-## Roadmap to Konnex testnet
+## Roadmap, mapped to Konnex phases
 
-1. **Miner/validator join via Konnex SDK** — publish skills as miner
-   policies, validators post exam scores (JSON export already shaped for
-   this) as subnet weights.
-2. **Richer workloads** — 3D warehouse simulation, then roboarm/drone
-   skill classes reusing the same exam + rental machinery.
-3. **On-chain settlement** — rental escrow and royalty split in testKNX,
-   then stablecoin on mainnet; skill code hash anchored on-chain so the
-   rented code is provably the examined code.
+1. **Testnet (now)** — miner/validator join via Konnex SDK; publish
+   skills as miner policies, validators post hidden-exam scores (JSON
+   export already shaped for this) as subnet weights; skill code hash
+   anchored on-chain.
+2. **Mainnet Phase 1 (stablecoin settlement)** — rental escrow and
+   70/20/10 royalty split riding Konnex's stablecoin escrow/payout rails
+   and hardened registries; reputation and license state on-chain.
+3. **Phase 2 (robot-to-robot)** — machine-to-machine skill rental as a
+   robot-to-robot contract pattern with stablecoin deposits; sandboxed
+   skill execution + TEE attestation; richer workloads (3D warehouse,
+   then roboarm/drone skill classes) reusing the same exam machinery.
 4. **Skill composition** — robots rent a bundle (navigate + grasp +
    inspect) with royalties split across creators.
 

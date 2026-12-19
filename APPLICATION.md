@@ -7,21 +7,56 @@ Identity used: wadezigh96 / wkamz. No real name anywhere.
 
 SkillForge
 
-## One-line pitch (121/140 characters)
+## One-line pitch (133/140 characters)
 
-The App Store for robot skills: publish a skill, pass hidden validator exams, earn royalties every time a robot rents it.
+The hidden-exam licensing gate for Konnex robot skills: no skill rents until validators prove it, uncheatably, on tasks it never saw.
 
 ## Category
 
 **Propose your own subnet.**
 
 Why not "Robot fleet orchestration": SkillForge does not coordinate a
-fleet. It is a new workload class — a licensing market where the commodity
-being mined, validated and paid for is robot intelligence itself. Miners
-compete to publish the best skills, validators compete to examine them
-honestly, and any robot rents the winners per execution. That is a subnet
-of its own, and it amplifies every existing Konnex subnet: their best
-policies become rentable products instead of one-off competition entries.
+fleet. It is a new workload class — the exam and licensing layer for
+robot intelligence itself. Miners compete to publish the best skills,
+validators compete to examine them honestly under hidden tasks, and only
+skills that pass become rentable per execution. That is a subnet of its
+own, and it amplifies every existing Konnex subnet: their best policies
+gain a trustworthy path to becoming rentable products instead of one-off
+competition entries. It is also sequenced with the Konnex roadmap:
+testnet subnet weights today, Phase 1 mainnet stablecoin escrow and
+hardened registries for settlement, Phase 2 robot-to-robot contracts for
+machine-to-machine skill rental.
+
+## Why this complements Konnex core
+
+Konnex's own design already plans the market rails: a model/policy
+registry with owners, versions, stake, reputation and royalty routing,
+a publish → compete → gate → deploy → settle lifecycle, stablecoin
+escrow and payout routers on mainnet, and robot-to-robot contracts
+after that. SkillForge does not duplicate those rails — it supplies the
+piece that makes them safe to open: a licensing gate in front of the
+market.
+
+- **Unmemorisable hidden exams.** Skills are examined on tasks generated
+  from a secret seed, with a fresh task set on every re-exam. A skill
+  cannot train on the exam, because it never sees it.
+- **Cheat evidence that cannot be erased.** Observations are immutable
+  and hold no reference to the access log; a skill that tries to read
+  hidden state is caught, and cannot delete the record of trying.
+- **License bound to examined code.** The license is tied to the hash of
+  the exact policy code that passed. Swap the code and the license
+  suspends itself until a fresh exam — rented code is examined code.
+- **Reputation that can revoke.** Live execution reputation moves only
+  on independent rentals, never resets on re-exam, and a collapse
+  auto-revokes the license. Yesterday's exam cannot protect a skill
+  that stopped working.
+
+In PoPW terms, SkillForge is the validator "gate" step made rigorous:
+signed task, policy trace from observations only, simulated sensor
+bundle, independent scoring on safety / task match / efficiency — run
+before a skill is allowed to earn, not only after it acts. Konnex core
+provides registry, escrow and settlement; SkillForge provides the
+proof that a skill deserved to be rented in the first place.
 
 ## Stage
 
@@ -80,15 +115,22 @@ trace, sensor bundle, independent validator scoring, paid verified work).
 
 ## Grant ask
 
-Spark tier — $25,000, milestone-based:
+Spark tier — $25,000, milestone-based, mapped to the Konnex roadmap:
 
-1. **Testnet integration** — miner/validator join via Konnex SDK; exam
-   scores posted as subnet weights; skill code hash anchored on-chain.
-2. **On-chain rental settlement** — escrow + automatic 70/20/10 royalty
-   split in testKNX; reputation and license state on-chain.
-3. **Richer workloads + sandbox** — extend beyond the grid (delivery and
-   shelf inspection already run today) to a manipulation skill class
-   with simulated sensor bundles, plus sandboxed skill execution.
+1. **Testnet integration (current testnet)** — miner/validator join via
+   Konnex SDK; hidden-exam scores posted as subnet weights (JSON export
+   already shaped for this); skill code hash anchored on-chain so the
+   license binds to examined code from day one.
+2. **Mainnet Phase 1 alignment (stablecoin settlement)** — rental
+   escrow and automatic 70/20/10 royalty split riding Konnex's
+   stablecoin escrow/payout rails and hardened registries, not a
+   parallel payment system; reputation and license state on-chain,
+   dual-stake aware for validators.
+3. **Phase 2 alignment (robot-to-robot) + sandbox** — machine-to-machine
+   skill rental as a robot-to-robot contract pattern with stablecoin
+   deposits; sandboxed skill execution and TEE attestation per PoPW
+   design; a manipulation skill class with simulated sensor bundles
+   beyond today's delivery/inspection grid.
 
 Grant amounts on the program page are indicative, with final terms set at
 acceptance — understood.
