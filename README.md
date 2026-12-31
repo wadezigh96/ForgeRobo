@@ -1,4 +1,22 @@
-# SkillForge — the hidden-exam licensing gate for robot skills
+<div align="center">
+
+<img src="assets/logo.svg" alt="ForgeRobo emblem — a robot head over a forge flame inside a shield" width="96">
+
+# ForgeRobo
+
+**SkillForge — the hidden-exam licensing gate for robot skills**
+
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Dependencies: none](https://img.shields.io/badge/dependencies-none%20(stdlib%20only)-brightgreen.svg)](#run-it)
+[![Identity: Keccak-256 WOTS](https://img.shields.io/badge/identity-Keccak--256%20WOTS%20quantum--ready-orange.svg)](THREAT_MODEL.md)
+
+[Architecture](#architecture) ·
+[Threat model](THREAT_MODEL.md) ·
+[Application](APPLICATION.md) ·
+[Run it](#run-it)
+
+</div>
 
 **Publish a robot skill. Pass a hidden validator exam. Earn royalties every
 time a robot rents it.**
@@ -38,7 +56,25 @@ publishable, testable, rentable goods:
    live reputation; exam reports and the leaderboard export to JSON for
    subnet weight posting.
 
+## Architecture
+
 ![SkillForge architecture](docs/architecture.svg)
+
+```mermaid
+flowchart LR
+    Miner["Miner publishes skill<br/>(code hash + price)"] --> Exam["Validators: hidden exam<br/>secret seed, fresh tasks"]
+    Exam -->|pass| License["License bound to<br/>examined code hash"]
+    Exam -->|fail / cheat| Reject["Rejected —<br/>no robot can rent it"]
+    License --> Rent["Robot rents per execution"]
+    Rent --> Split["Royalty split<br/>creator 70% · validator 20% · subnet 10%"]
+    Rent --> Rep["Live reputation<br/>(independent rentals only)"]
+    Rep -->|collapse| Revoke["License revoked"]
+    Identity["Keccak-256 WOTS identity<br/>quantum-ready, one-time keys"] -.-> Miner
+    Sandbox["Subprocess sandbox<br/>anti-cheat isolation"] -.-> Exam
+    Ghost["GhostHands<br/>human demonstration data"] --> Bridge["konnex-bridge<br/>PoPW adapter"]
+    Passport["RoboPassport<br/>robot identity + reputation"] --> Bridge
+    License --> Bridge
+```
 
 This is Konnex's core vision with a gate in front of it: robots licensing
 intelligence on demand and paying for verified physical work — but only
