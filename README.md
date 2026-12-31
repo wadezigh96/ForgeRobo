@@ -101,7 +101,9 @@ Python 3.10+, standard library only. No installs, no keys, no network.
 
 ```bash
 python3 demo.py                      # full story, deterministic
-python3 -m unittest discover -s tests -v   # 101 tests, incl. 55 attacks
+python3 demo_strengthened.py         # Keccak-256 WOTS identity + sandbox
+python3 -m unittest discover -s tests -v   # SkillForge + quantum + sandbox
+python3 konnex-bridge/testnet_probe.py     # read-only Konnex testnet proof
 ```
 
 Demo result (20 hidden delivery tasks + 20 hidden inspection tasks, then
@@ -207,15 +209,26 @@ prototype and now fails safely:
   real. Anyone who can call the market API can assert an execution
   outcome; `execution_id` replay protection only helps when callers
   supply real receipt ids.
-- Anti-cheat here is observation isolation + attempt logging + episode
-  time/step budgets, all in-process. A skill determined to inspect
-  interpreter internals — importing the environment module to clear the
-  cheat log, disabling SIGALRM, mutating registry/market objects it can
-  reach, or sharing state through class variables — needs sandboxed
-  execution and hardware attestation (TEE) as in Konnex's PoPW design;
-  the episode timeout uses SIGALRM on the main thread. The validator
-  seed must be high-entropy in production (the demo seed is public and
-  date-like, hence brute-forceable).
+- Anti-cheat is observation isolation + attempt logging + episode
+  budgets in-process, **plus a subprocess sandbox**
+  (`skillforge/sandbox.py`): the seed/task/map never enter the child
+  process, resource limits apply, and the parent kills the process
+  group at the deadline, so interpreter inspection, cheat-log erasure
+  and timeout swallowing are closed. It is process isolation, not a
+  VM/TEE — network namespace/seccomp/TEE attestation remain production
+  work per Konnex PoPW. The validator seed must be high-entropy in
+  production (the demo seed is public and date-like).
+- Identity is quantum-ready hash-based, not elliptic-curve:
+  `quantum_identity/` implements Keccak-256 WOTS one-time signatures
+  (no Ed25519/secp256k1, so Shor does not apply; ~128-bit post-quantum
+  at 256-bit hash), with enforced one-time use, verify-and-consume
+  anti-replay registry and automatic leaf rotation. RoboPassport's
+  HMAC path is prototype-only and must be retired, not run in parallel,
+  at testnet integration. See [THREAT_MODEL.md](THREAT_MODEL.md).
+- Konnex testnet: read-only probe verified live
+  (`konnex-bridge/testnet_probe.py` — chain, finalized head, weights
+  commitment). Posting weights still needs validator hotkey/stake/
+  subnet registration; that is grant milestone 1, not claimed done.
 - Solo-built prototype; no third-party audit yet.
 
 ## Also in this repository
